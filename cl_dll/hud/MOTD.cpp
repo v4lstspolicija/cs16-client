@@ -28,6 +28,9 @@
 #include "draw_util.h"
 #include "build.h"
 
+#include "cl_dll/IGameMenuExports.h"
+extern IGameMenuExports *g_pMenu;
+
 #if XASH_WIN32 == 1 || XASH_PSVITA == 1
 #define strcasestr strstr
 #endif
@@ -145,7 +148,18 @@ int CHudMOTD :: MsgFunc_MOTD( const char *pszName, int iSize, void *pbuf )
 	int is_finished = reader.ReadByte();
 	m_szMOTD.Append( reader.ReadString() );
 
-	// we still don't support html tags in motd :(
+	if ( is_finished && g_pMenu )
+	{
+		// Steam-style MOTD window in the menu library (handles HTML and web page MOTDs)
+		g_pMenu->ShowMOTD( gHUD.m_szServerName, m_szMOTD.String() );
+		Reset();
+		return 1;
+	}
+
+	if( g_pMenu )
+		return 1; // more chunks follow, the window gets the whole text
+
+	// legacy text-only fallback without the menu library: HTML can't be drawn here
 	if( strcasestr( m_szMOTD.String(), "<!DOCTYPE HTML>" ) )
 	{
 		Reset();

@@ -133,6 +133,8 @@ int HistoryResource :: DrawAmmoHistory( float flTime )
 				// Draw the pic
 				int ypos = ScreenHeight - (AMMO_PICKUP_PICK_HEIGHT + (AMMO_PICKUP_GAP * i));
 				int xpos = ScreenWidth - 24;
+				if ( !spr || !*spr )
+					continue; // no ammo icon yet (weapons not sent at spawn): a bare "24" on screen, so nothing
 				if ( spr && *spr )    // weapon isn't loaded yet so just don't draw the pic
 				{ // the dll has to make sure it has sent info the weapons you need
 					SPR_Set( *spr, r, g, b );

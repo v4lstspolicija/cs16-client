@@ -53,6 +53,9 @@ int CHudMenu :: Init( void )
 	HOOK_COMMAND( gHUD.m_Menu, "client_buy_open", OldStyleMenuOpen );
 	HOOK_COMMAND( gHUD.m_Menu, "client_buy_close", OldStyleMenuClose );
 	HOOK_COMMAND( gHUD.m_Menu, "showvguimenu", ShowVGUIMenu );
+	HOOK_COMMAND( gHUD.m_Menu, "+commandmenu", CommandMenuDown );
+	HOOK_COMMAND( gHUD.m_Menu, "-commandmenu", CommandMenuUp );
+	m_iCmdMenu = -1;
 
 	_extended_menus = CVAR_CREATE("_extended_menus", "1", FCVAR_ARCHIVE);
 
@@ -109,7 +112,8 @@ int CHudMenu :: Draw( float flTime )
 	}
 
 	// center it
-	int y = (ScreenHeight/2) - ((nlc/2)*12) - 40; // make sure it is above the say text
+	const int lineGap = max( 24, gHUD.GetCharHeight() + 6 ); // follows the HUD font size
+	int y = (ScreenHeight/2) - ((nlc/2)*lineGap/2) - 40; // make sure it is above the say text
 	const int margin = 20;
 	int x = margin;
 
@@ -117,7 +121,7 @@ int CHudMenu :: Draw( float flTime )
 	while ( i < MAX_MENU_STRING && g_szMenuString[i] != '\0' )
 	{
 		DrawUtils::DrawHudString( x, y, ScreenWidth - margin, g_szMenuString + i, 255, 255, 255 );
-		y += 24;
+		y += lineGap;
 
 		while ( i < MAX_MENU_STRING && g_szMenuString[i] != '\0' && g_szMenuString[i] != '\n' )
 			i++;
@@ -131,6 +135,9 @@ int CHudMenu :: Draw( float flTime )
 // selects an item from the menu
 void CHudMenu :: SelectMenuItem( int menu_item )
 {
+	if( m_iCmdMenu >= 0 && CommandMenuSelect( menu_item ))
+		return;
+
 	// if menu_item is in a valid slot,  send a menuselect command to the server
 	if ( (menu_item > 0) && (m_bitsValidSlots & (1 << (menu_item-1))) )
 	{
@@ -172,10 +179,18 @@ int CHudMenu :: MsgFunc_ShowMenu( const char *pszName, int iSize, void *pbuf )
 	}
 
 	menustring = reader.ReadString();
+	m_iCmdMenu = -1;
 
 	// menu will be replaced by scripted touch config
 	// so execute it and exit
-	if( _extended_menus->value != 0.0f )
+	// touch screens only: on a Mac the touch radio menus (touch/radio*.cfg) drew nothing,
+	// Z / X / C opened an invisible menu. Here the radio menu is the normal text menu.
+#ifdef __ANDROID__
+	const bool touchMenus = _extended_menus->value != 0.0f;
+#else
+	const bool touchMenus = false;
+#endif
+	if( touchMenus )
 	{
 		if( !strncmp(menustring, "#Radio", 6 ) )
 		{
@@ -263,6 +278,7 @@ void CHudMenu::UserCmd_OldStyleMenuOpen()
 
 void CHudMenu::UserCmd_OldStyleMenuClose()
 {
+	m_iCmdMenu = -1;
 	m_fMenuDisplayed = 0; // no valid slots means that the menu should be turned off
 	m_iFlags &= ~HUD_DRAW;
 
@@ -406,4 +422,196 @@ void CHudMenu::UserCmd_ShowVGUIMenu()
 
 	int menuType = atoi(gEngfuncs.Cmd_Argv(1));
 	ShowVGUIMenu(menuType);
+}
+
+
+// ---------------------------------------------------------------------
+// Command menu (H: +commandmenu), from commandmenu.txt like the Windows game's, shown as a
+// numbered menu like the radio menus: number keys pick, 0 goes back / closes, H again closes.
+
+#include "vgui_parser.h"
+
+struct cmdnode_t
+{
+	char key[4];
+	char label[96];
+	char cmd[192];
+	int parent;
+};
+static cmdnode_t s_cmdNodes[512];
+static int s_cmdCount;
+
+static const char *CmdMenu_MapName( char *buf, size_t size )
+{
+	const char *level = gEngfuncs.pfnGetLevelName();
+	const char *s = level ? strrchr( level, '/' ) : NULL;
+	strlcpy( buf, s ? s + 1 : ( level ? level : "" ), size );
+	char *dot = strrchr( buf, '.' );
+	if( dot ) *dot = 0;
+	return buf;
+}
+
+// items until '}' (or the end): [CUSTOM] [MAP name] [TEAM1-4] [TOGGLE] "key" "label" ( "command" | { ... } )
+static char *CmdMenu_Parse( char *p, int parent, const char *map, int team, bool keep )
+{
+	char token[1024];
+	while(( p = gEngfuncs.COM_ParseFile( p, token )))
+	{
+		if( !strcmp( token, "}" ))
+			return p;
+		bool use = keep;
+		for( ;; )
+		{
+			if( !strcmp( token, "CUSTOM" ) || !strcmp( token, "TOGGLE" ))
+				;
+			else if( !strcmp( token, "MAP" ))
+			{
+				if( !( p = gEngfuncs.COM_ParseFile( p, token ))) return NULL;
+				if( stricmp( token, map )) use = false;
+			}
+			else if( !strncmp( token, "TEAM", 4 ) && token[4] >= '1' && token[4] <= '4' && !token[5] )
+			{
+				if( team != token[4] - '0' ) use = false;
+			}
+			else break;
+			if( !( p = gEngfuncs.COM_ParseFile( p, token ))) return NULL;
+		}
+		cmdnode_t node = {};
+		strlcpy( node.key, token, sizeof( node.key ));
+		if( !( p = gEngfuncs.COM_ParseFile( p, token ))) return NULL;
+		const char *label = token[0] == '#' ? Localize( token ) : token;
+		strlcpy( node.label, label ? label : token, sizeof( node.label ));
+		node.parent = parent;
+		if( !( p = gEngfuncs.COM_ParseFile( p, token ))) return NULL;
+		int self = -1;
+		if( use && s_cmdCount < (int)( sizeof( s_cmdNodes ) / sizeof( s_cmdNodes[0] )))
+		{
+			self = s_cmdCount;
+			s_cmdNodes[s_cmdCount++] = node;
+		}
+		if( !strcmp( token, "{" ))
+			p = CmdMenu_Parse( p, self, map, team, use && self >= 0 );
+		else if( self >= 0 )
+			strlcpy( s_cmdNodes[self].cmd, token, sizeof( s_cmdNodes[self].cmd ));
+		if( !p ) return NULL;
+	}
+	return NULL;
+}
+
+static bool CmdMenu_Load( void )
+{
+	char *file = (char *)gEngfuncs.COM_LoadFile( "commandmenu.txt", 5, NULL );
+	if( !file )
+		return false;
+	char map[64];
+	CmdMenu_MapName( map, sizeof( map ));
+	s_cmdCount = 0;
+	CmdMenu_Parse( file, -1, map, g_PlayerExtraInfo[gHUD.m_Scoreboard.m_iPlayerNum].teamnumber, true );
+	gEngfuncs.COM_FreeFile( file );
+	return s_cmdCount > 0;
+}
+
+static int CmdMenu_KeyNum( const char *key )
+{
+	if( key[0] >= '1' && key[0] <= '9' && !key[1] ) return key[0] - '0';
+	if( key[0] == '0' && !key[1] ) return 10;
+	return 0;
+}
+
+void CHudMenu::CommandMenuShow( int node )
+{
+	char *out = g_szMenuString;
+	size_t left = sizeof( g_szMenuString );
+	int n = snprintf( out, left, "%s\n\n", node >= 0 ? s_cmdNodes[node].label : "Command Menu" );
+	out += n; left -= n;
+
+	m_bitsValidSlots = 0;
+	for( int i = 0; i < s_cmdCount && left > 1; i++ )
+	{
+		if( s_cmdNodes[i].parent != node )
+			continue;
+		int k = CmdMenu_KeyNum( s_cmdNodes[i].key );
+		if( !k )
+			continue;
+		bool sub = !s_cmdNodes[i].cmd[0];
+		n = snprintf( out, left, "%s. %s%s\n", s_cmdNodes[i].key, s_cmdNodes[i].label, sub ? "  >" : "" );
+		out += n; left -= n;
+		m_bitsValidSlots |= 1 << ( k - 1 );
+	}
+	if( !( m_bitsValidSlots & ( 1 << 9 )) && left > 1 )
+	{
+		snprintf( out, left, "\n0. %s", node >= 0 ? "Back" : "Close" );
+		m_bitsValidSlots |= 1 << 9;
+	}
+
+	m_iCmdMenu = node < 0 ? s_cmdCount : node; // s_cmdCount: the top level
+	m_flShutoffTime = -1;
+	m_fWaitingForMore = 0;
+	m_fMenuDisplayed = 1;
+	m_iFlags |= HUD_DRAW;
+}
+
+bool CHudMenu::CommandMenuSelect( int item )
+{
+	int node = m_iCmdMenu >= s_cmdCount ? -1 : m_iCmdMenu;
+	for( int i = 0; i < s_cmdCount; i++ )
+	{
+		if( s_cmdNodes[i].parent != node || CmdMenu_KeyNum( s_cmdNodes[i].key ) != item )
+			continue;
+		if( !s_cmdNodes[i].cmd[0] )
+		{
+			CommandMenuShow( i ); // a submenu
+			return true;
+		}
+		char cmd[256];
+		strlcpy( cmd, s_cmdNodes[i].cmd, sizeof( cmd ));
+		UserCmd_OldStyleMenuClose();
+		if( !strcmp( cmd, "!MAPBRIEFING" ))
+		{
+			// the map's description (maps/<map>.txt) in the menu
+			char map[64], path[96];
+			CmdMenu_MapName( map, sizeof( map ));
+			snprintf( path, sizeof( path ), "maps/%s.txt", map );
+			char *text = (char *)gEngfuncs.COM_LoadFile( path, 5, NULL );
+			snprintf( g_szMenuString, sizeof( g_szMenuString ), "%s\n\n%s\n\n0. Close", map,
+				text ? text : "This map has no description." );
+			if( text ) gEngfuncs.COM_FreeFile( text );
+			m_bitsValidSlots = 1 << 9;
+			m_iCmdMenu = s_cmdCount; // 0 closes it
+			m_flShutoffTime = -1;
+			m_fMenuDisplayed = 1;
+			m_iFlags |= HUD_DRAW;
+			return true;
+		}
+		strlcat( cmd, "\n", sizeof( cmd ));
+		ClientCmd( cmd );
+		return true;
+	}
+	if( item == 10 )
+	{
+		// 0: back one level, or close at the top
+		if( node >= 0 )
+			CommandMenuShow( s_cmdNodes[node].parent );
+		else
+			UserCmd_OldStyleMenuClose();
+		return true;
+	}
+	return true; // a number not in this menu: nothing
+}
+
+void CHudMenu::UserCmd_CommandMenuDown( void )
+{
+	// H opens it, H again closes it (Windows: the menu stays while you pick)
+	if( m_iCmdMenu >= 0 && m_fMenuDisplayed )
+	{
+		UserCmd_OldStyleMenuClose();
+		return;
+	}
+	if( !CmdMenu_Load( ))
+		return;
+	CommandMenuShow( -1 );
+}
+
+void CHudMenu::UserCmd_CommandMenuUp( void )
+{
 }

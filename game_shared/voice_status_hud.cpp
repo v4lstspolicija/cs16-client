@@ -239,10 +239,10 @@ int CVoiceStatusHud::Init( IVoiceStatusHelper *pHelper, IVoiceStatus *pStatus )
 	// m_pLocalPlayerTalkIcon->SetParent( gViewPortInterface->GetViewPortPanel() );
 	// m_pLocalPlayerTalkIcon->SetVisible( false );
 	// m_pLocalPlayerTalkIcon->SetImage( scheme()->GetImage( "gfx/vgui/icntlk_pl", false ) );
-	m_pLocalPlayerTalkIcon = gRenderAPI.GL_LoadTexture( "gfx/vgui/icntlk_pl.tga", NULL, 0, TF_NEAREST | TF_NOMIPMAP | TF_CLAMP );
+	m_pLocalPlayerTalkIcon = gRenderAPI.GL_LoadTexture( "gfx/vgui/icntlk_pl.tga", NULL, 0, TF_NOMIPMAP | TF_CLAMP );
 	m_LocalPlayerTalkIconVisible = false;
 
-	g_VoiceLabelIcon = gRenderAPI.GL_LoadTexture( "gfx/vgui/speaker4.tga", NULL, 0, TF_NEAREST | TF_NOMIPMAP | TF_CLAMP );
+	g_VoiceLabelIcon = gRenderAPI.GL_LoadTexture( "gfx/vgui/speaker4.tga", NULL, 0, TF_NOMIPMAP | TF_CLAMP );
 
 	return 1;
 }

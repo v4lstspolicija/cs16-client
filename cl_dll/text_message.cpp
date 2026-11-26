@@ -239,9 +239,19 @@ int CHudTextMessage::MsgFunc_TextMsg( const char *pszName, int iSize, void *pbuf
 		break;
 
 	case HUD_PRINTCONSOLE:
+	{
 		Localize_Format( psz, MAX_TEXTMSG_STRING, msg_text, args, 4 );
+		// a console message is a whole line ("#Game_scoring" has no line end in cstrike_english.txt),
+		// it ran into the next one ("...both teams have playersexecing mainui.cfg")
+		size_t len = strlen( psz );
+		if( len && psz[len - 1] != '\n' && len + 1 < MAX_TEXTMSG_STRING )
+		{
+			psz[len] = '\n';
+			psz[len + 1] = 0;
+		}
 		ConsolePrint( ConvertCRtoNL( psz ) );
 		break;
+	}
 
 	case HUD_PRINTRADIO:
 		psz[0] = 2;

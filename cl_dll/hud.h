@@ -538,6 +538,13 @@ public:
 	CHudUserCmd(OldStyleMenuClose);
 	CHudUserCmd(OldStyleMenuOpen);
 	CHudUserCmd(ShowVGUIMenu);
+	CHudUserCmd(CommandMenuDown);
+	CHudUserCmd(CommandMenuUp);
+
+	// the command menu (H, commandmenu.txt) as a numbered menu: -1 closed, else the submenu shown
+	int m_iCmdMenu;
+	void CommandMenuShow( int node );
+	bool CommandMenuSelect( int item );
 
 	void ShowVGUIMenu( int menuType ); // cs16client extension
 
@@ -574,6 +581,8 @@ private:
 	struct cvar_s *	m_HUD_saytext_time;
 	struct cvar_s *	m_HUD_saytext_console;
 	struct cvar_s * m_HUD_saytext_sound;
+	struct cvar_s * m_HUD_saytext_fontsize;
+	struct cvar_s * m_HUD_saytext_scale;
 };
 
 //

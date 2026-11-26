@@ -40,6 +40,47 @@
 
 extern const Vector g_vecZero;
 
+namespace
+{
+bool g_particleDrawBatchActive = false;
+bool g_particleDrawPrimitiveOpen = false;
+int g_particleDrawRenderMode = -1;
+int g_particleDrawCullFace = -1;
+model_s* g_particleDrawTexture = nullptr;
+int g_particleDrawFrame = -1;
+}
+
+void CBaseParticle::BeginDrawBatch()
+{
+	g_particleDrawBatchActive = true;
+	g_particleDrawPrimitiveOpen = false;
+	g_particleDrawRenderMode = -1;
+	g_particleDrawCullFace = -1;
+	g_particleDrawTexture = nullptr;
+	g_particleDrawFrame = -1;
+}
+
+void CBaseParticle::EndDrawBatch()
+{
+	if (!g_particleDrawBatchActive)
+		return;
+
+	if (g_particleDrawPrimitiveOpen)
+		gEngfuncs.pTriAPI->End();
+
+	if (g_particleDrawRenderMode != kRenderNormal)
+		gEngfuncs.pTriAPI->RenderMode(kRenderNormal);
+	if (g_particleDrawCullFace != TRI_FRONT)
+		gEngfuncs.pTriAPI->CullFace(TRI_FRONT);
+
+	g_particleDrawBatchActive = false;
+	g_particleDrawPrimitiveOpen = false;
+	g_particleDrawRenderMode = -1;
+	g_particleDrawCullFace = -1;
+	g_particleDrawTexture = nullptr;
+	g_particleDrawFrame = -1;
+}
+
 void CBaseParticle::InitializeSprite(Vector org, Vector normal, model_s* sprite, float size, float brightness)
 {
 	m_flSize = m_flOriginalSize = 10;
@@ -224,11 +265,39 @@ void CBaseParticle::Draw()
 	Vector topLeft = lowLeft + height;
 	Vector topRight = lowRight + height;
 
-	gEngfuncs.pTriAPI->SpriteTexture(m_pTexture, m_iFrame);
-	gEngfuncs.pTriAPI->RenderMode(m_iRendermode);
-	gEngfuncs.pTriAPI->CullFace(TRI_NONE);
+	if (g_particleDrawBatchActive)
+	{
+		const bool materialChanged = !g_particleDrawPrimitiveOpen ||
+			g_particleDrawTexture != m_pTexture || g_particleDrawFrame != m_iFrame ||
+			g_particleDrawRenderMode != m_iRendermode;
 
-	gEngfuncs.pTriAPI->Begin(TRI_QUADS);
+		if (materialChanged)
+		{
+			if (g_particleDrawPrimitiveOpen)
+				gEngfuncs.pTriAPI->End();
+
+			gEngfuncs.pTriAPI->SpriteTexture(m_pTexture, m_iFrame);
+			if (g_particleDrawRenderMode != m_iRendermode)
+				gEngfuncs.pTriAPI->RenderMode(m_iRendermode);
+			if (g_particleDrawCullFace != TRI_NONE)
+				gEngfuncs.pTriAPI->CullFace(TRI_NONE);
+
+			gEngfuncs.pTriAPI->Begin(TRI_QUADS);
+			g_particleDrawPrimitiveOpen = true;
+			g_particleDrawTexture = m_pTexture;
+			g_particleDrawFrame = m_iFrame;
+			g_particleDrawRenderMode = m_iRendermode;
+			g_particleDrawCullFace = TRI_NONE;
+		}
+	}
+	else
+	{
+		gEngfuncs.pTriAPI->SpriteTexture(m_pTexture, m_iFrame);
+		gEngfuncs.pTriAPI->RenderMode(m_iRendermode);
+		gEngfuncs.pTriAPI->CullFace(TRI_NONE);
+		gEngfuncs.pTriAPI->Begin(TRI_QUADS);
+	}
+
 	gEngfuncs.pTriAPI->Color4f(resultColor.x / 255, resultColor.y / 255, resultColor.z / 255, m_flBrightness / 255);
 
 	gEngfuncs.pTriAPI->TexCoord2f(0, 0);
@@ -243,10 +312,12 @@ void CBaseParticle::Draw()
 	gEngfuncs.pTriAPI->TexCoord2f(1, 0);
 	gEngfuncs.pTriAPI->Vertex3fv(topRight);
 
-	gEngfuncs.pTriAPI->End();
-
-	gEngfuncs.pTriAPI->RenderMode(kRenderNormal);
-	gEngfuncs.pTriAPI->CullFace(TRI_FRONT);
+	if (!g_particleDrawBatchActive)
+	{
+		gEngfuncs.pTriAPI->End();
+		gEngfuncs.pTriAPI->RenderMode(kRenderNormal);
+		gEngfuncs.pTriAPI->CullFace(TRI_FRONT);
+	}
 }
 
 void CBaseParticle::Animate(float time)

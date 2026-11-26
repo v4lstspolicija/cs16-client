@@ -14,6 +14,7 @@
 ****/
 
 #include <algorithm>
+#include <cstdint>
 
 #include "wrect.h"
 #include "cl_dll.h"
@@ -111,7 +112,8 @@ void CMiniMem::ProcessAll()
 		if (effect->CheckVisibility())
 		{
 			auto player = gEngfuncs.GetLocalPlayer();
-			effect->SetPlayerDistance((player->origin - effect->m_vOrigin).Length()*(player->origin - effect->m_vOrigin).Length());
+			const Vector distance = player->origin - effect->m_vOrigin;
+			effect->SetPlayerDistance(DotProduct(distance, distance));
 
 			++_visibleParticles;
 		}
@@ -131,20 +133,46 @@ void CMiniMem::ProcessAll()
 		++i;
 	}
 
-	std::sort(_particles.begin(), _particles.begin() + _visibleParticles, [](const CBaseParticle* lhs, const CBaseParticle* rhs)
+	float farthestParticleDistance = 0.0f;
+	for (std::size_t i = 0; i < _visibleParticles; ++i)
+		farthestParticleDistance = std::max(farthestParticleDistance, _particles[i]->GetPlayerDistance());
+
+	// Exact global distance sorting interleaves rain, wind, splashes and ripples,
+	// forcing WebGL to flush one four-vertex draw almost every particle. Keep a
+	// coarse back-to-front order, then group identical material state inside each
+	// depth slice so the GL shim can submit large quad batches.
+	constexpr int DepthBucketCount = 8;
+	std::sort(_particles.begin(), _particles.begin() + _visibleParticles,
+		[farthestParticleDistance](const CBaseParticle* lhs, const CBaseParticle* rhs)
 		{
-			//Particles are ordered farthest to nearest so they can be drawn in order.
 			const float lhsDistance = lhs->GetPlayerDistance();
 			const float rhsDistance = rhs->GetPlayerDistance();
+			const int lhsDepthBucket = farthestParticleDistance > 0.0f
+				? std::min(DepthBucketCount - 1, static_cast<int>(lhsDistance * DepthBucketCount / farthestParticleDistance))
+				: 0;
+			const int rhsDepthBucket = farthestParticleDistance > 0.0f
+				? std::min(DepthBucketCount - 1, static_cast<int>(rhsDistance * DepthBucketCount / farthestParticleDistance))
+				: 0;
+
+			if (lhsDepthBucket != rhsDepthBucket)
+				return lhsDepthBucket > rhsDepthBucket;
+			if (lhs->m_iRendermode != rhs->m_iRendermode)
+				return lhs->m_iRendermode < rhs->m_iRendermode;
+			if (lhs->m_pTexture != rhs->m_pTexture)
+				return reinterpret_cast<std::uintptr_t>(lhs->m_pTexture) < reinterpret_cast<std::uintptr_t>(rhs->m_pTexture);
+			if (lhs->m_iFrame != rhs->m_iFrame)
+				return lhs->m_iFrame < rhs->m_iFrame;
 
 			return lhsDistance > rhsDistance;
 		});
 
+	CBaseParticle::BeginDrawBatch();
 	for (std::size_t i = 0; i < _visibleParticles; ++i)
 	{
 		auto effect = _particles[i];
 		effect->Draw();
 	}
+	CBaseParticle::EndDrawBatch();
 
 	g_flOldTime = time;
 }

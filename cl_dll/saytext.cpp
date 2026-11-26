@@ -66,6 +66,49 @@ static float flScrollTime = 0;  // the time at which the lines next scroll up
 static int Y_START = 0;
 static int line_height = 0;
 
+// chat text size (from CSJS): hud_saytext_fontsize picks the console font size used for the chat
+// (0 small, 1 medium, 2 large) and hud_saytext_scale scales it (1 to 2). -1 keeps the game's own size.
+class ScopedSayTextFont
+{
+public:
+	ScopedSayTextFont( cvar_t *chatFontSize, cvar_t *chatScale )
+		: m_consoleFontSize( NULL ), m_hudTextScale( NULL ), m_originalFontSize( 0.0f ), m_originalTextScale( 1.0f )
+	{
+		if ( chatFontSize && chatFontSize->value >= 0.0f )
+		{
+			m_consoleFontSize = gEngfuncs.pfnGetCvarPointer( "con_fontsize" );
+			if ( m_consoleFontSize )
+			{
+				m_originalFontSize = m_consoleFontSize->value;
+				m_consoleFontSize->value = min( chatFontSize->value, 2.0f );
+			}
+		}
+		if ( chatScale && chatScale->value >= 0.0f )
+		{
+			m_hudTextScale = gEngfuncs.pfnGetCvarPointer( "hud_textscale" );
+			if ( m_hudTextScale )
+			{
+				m_originalTextScale = m_hudTextScale->value;
+				m_hudTextScale->value = max( 1.0f, min( chatScale->value, 2.0f ));
+			}
+		}
+	}
+
+	~ScopedSayTextFont()
+	{
+		if ( m_consoleFontSize )
+			m_consoleFontSize->value = m_originalFontSize;
+		if ( m_hudTextScale )
+			m_hudTextScale->value = m_originalTextScale;
+	}
+
+private:
+	cvar_t *m_consoleFontSize;
+	cvar_t *m_hudTextScale;
+	float m_originalFontSize;
+	float m_originalTextScale;
+};
+
 int CHudSayText :: Init( void )
 {
 	gHUD.AddHudElem( this );
@@ -78,6 +121,8 @@ int CHudSayText :: Init( void )
 	m_HUD_saytext_time =	gEngfuncs.pfnRegisterVariable( "hud_saytext_time", "5", 0 );
 	m_HUD_saytext_console =	gEngfuncs.pfnRegisterVariable( "hud_saytext_console", "1", 0 );
 	m_HUD_saytext_sound = gEngfuncs.pfnRegisterVariable( "hud_saytext_sound", "0", FCVAR_ARCHIVE );
+	m_HUD_saytext_fontsize = gEngfuncs.pfnRegisterVariable( "hud_saytext_fontsize", "1", FCVAR_ARCHIVE );
+	m_HUD_saytext_scale = gEngfuncs.pfnRegisterVariable( "hud_saytext_scale", "1", FCVAR_ARCHIVE );
 
 	m_iFlags |= HUD_INTERMISSION; // is always drawn during an intermission
 
@@ -117,11 +162,42 @@ int ScrollTextUp( void )
 
 int CHudSayText :: Draw( float flTime )
 {
-	int y = Y_START;
-
 	//if ( ( gViewPort && gViewPort->AllowedToPrintText() == FALSE) || !m_HUD_saytext->value )
 	if ( !m_HUD_saytext->value )
 		return 1;
+
+	// once: the bigger chat (2 = largest font, drawn twice as big); older saved sizes never worked
+	static bool s_bChatSizeChecked = false;
+	if ( !s_bChatSizeChecked )
+	{
+		s_bChatSizeChecked = true;
+		cvar_t *v2 = gEngfuncs.pfnRegisterVariable( "hud_saytext_v2", "0", FCVAR_ARCHIVE );
+		if ( v2 && v2->value == 0.0f )
+		{
+			gEngfuncs.Cvar_SetValue( "hud_saytext_fontsize", 2 );
+			gEngfuncs.Cvar_SetValue( "hud_saytext_scale", 2 );
+			gEngfuncs.Cvar_SetValue( "hud_saytext_v2", 1 );
+			gEngfuncs.Cvar_SetValue( "hud_fontscale", 1.5f ); // center / HUD messages a size up too
+		}
+		// 25.11.2026: the engine scales the whole HUD on Retina screens (hud_scale 0 = auto) and
+		// draws this text in Verdana Bold like Windows (hud_ttf): the sizes made bigger by hand
+		// to make up for the tiny HUD go back to normal, or they'd be twice too big now
+		cvar_t *v3 = gEngfuncs.pfnRegisterVariable( "hud_saytext_v3", "0", FCVAR_ARCHIVE );
+		if ( v3 && v3->value == 0.0f )
+		{
+			gEngfuncs.Cvar_SetValue( "hud_saytext_scale", 1 );
+			gEngfuncs.Cvar_SetValue( "hud_saytext_fontsize", 1 );
+			gEngfuncs.Cvar_SetValue( "hud_fontscale", 1.0f );
+			gEngfuncs.Cvar_SetValue( "hud_textsize", 1.0f );
+			gEngfuncs.Cvar_SetValue( "hud_saytext_v3", 1 );
+		}
+	}
+
+	// the chat's own size; its first line moves up with the line height (CSJS)
+	ScopedSayTextFont font( m_HUD_saytext_fontsize, m_HUD_saytext_scale );
+	int line_width = 0;
+	DrawUtils::ConsoleStringSize( "M", &line_width, &line_height );
+	int y = ( g_iUser1 ? ScreenHeight * 4 / 5 : ScreenHeight - 60 ) - ( line_height * ( MAX_LINES + 1 ));
 
 	// make sure the scrolltime is within reasonable bounds,  to guard against the clock being reset
 	flScrollTime = min( flScrollTime, flTime + m_HUD_saytext_time->value );
@@ -311,13 +387,28 @@ int CHudSayText :: MsgFunc_SayText( const char *pszName, int iSize, void *pbuf )
 	{
 		for( int i = 0; i < sizeof( sayTextFmt ) / sizeof( sayTextFmt[0] ); i++ )
 		{
-			if( !strcmp( fmt, sayTextFmt[i].key ))
+			if( !strcasecmp( fmt, sayTextFmt[i].key )) // (some plugins send "#cstrike_chat_alldead")
 			{
 				fmt_tran = (char*)sayTextFmt[i].value;
 				allowDead = sayTextFmt[i].allowDead;
 				numArgs = sayTextFmt[i].numArgs;
 				break;
 			}
+		}
+	}
+
+	// an unknown "#Token": the game's own strings (titles / resource), never the raw token
+	static char locBuf[1024];
+	if( !fmt_tran && fmt[0] == '#' )
+	{
+		const char *loc = CHudTextMessage::BufferedLocaliseTextString( fmt.Get() );
+		if( loc && loc[0] && loc[0] != '#' )
+		{
+			strncpy( locBuf, loc, sizeof( locBuf ) - 1 );
+			locBuf[sizeof( locBuf ) - 1] = 0;
+			fmt_tran = locBuf;
+			numArgs = argc;
+			allowDead = true;
 		}
 	}
 
@@ -443,6 +534,7 @@ void CHudSayText :: SayTextPrint( const char *pszBuf, int iBufSize, int clientIn
 
 void CHudSayText :: EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
 {
+	ScopedSayTextFont font( m_HUD_saytext_fontsize, m_HUD_saytext_scale );	// wrapped at the size it is drawn
 	int line_width = 0;
 	DrawUtils::ConsoleStringSize(g_szLineBuffer[line], &line_width, &line_height );
 
@@ -523,4 +615,13 @@ void CHudSayText :: EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
 			}
 		}
 	}
+}
+
+
+// the typing line under the chat lines (HUD units; the engine draws it, HUD_ChatInputPosition)
+void SayText_InputPosition( int *x, int *y )
+{
+	int lh = line_height > 0 ? line_height : 16;
+	*x = LINE_START;
+	*y = ( g_iUser1 ? ScreenHeight * 4 / 5 : ScreenHeight - 60 ) - lh;
 }

@@ -207,7 +207,32 @@ bool CHudScoreboard :: ShouldDrawScoreboard() const
 }
 
 // Y positions
-#define ROW_GAP  15
+// row height: follows the HUD font size, tighter on a full server so every player fits (Draw)
+static int s_iRowGap = 15;
+#define ROW_GAP  ( s_iRowGap )
+
+// rows the board needs (as DrawTeams counts them: title 2.8, per team 1.6 + players + 2)
+static float ScoreboardSlots( void )
+{
+	int players = 0, teams = 0;
+	char seen[MAX_TEAMS][MAX_TEAM_NAME];
+	for( int i = 1; i < MAX_PLAYERS; i++ )
+	{
+		if( !g_PlayerInfoList[i].name || !g_PlayerInfoList[i].name[0] || !g_PlayerExtraInfo[i].teamname[0] )
+			continue;
+		players++;
+		int t;
+		for( t = 0; t < teams; t++ )
+			if( !stricmp( seen[t], g_PlayerExtraInfo[i].teamname )) break;
+		if( t == teams && teams < MAX_TEAMS )
+		{
+			strncpy( seen[teams], g_PlayerExtraInfo[i].teamname, MAX_TEAM_NAME - 1 );
+			seen[teams][MAX_TEAM_NAME - 1] = 0;
+			teams++;
+		}
+	}
+	return 2.8f + teams * 3.6f + players;
+}
 
 int CHudScoreboard :: Draw( float flTime )
 {
@@ -241,6 +266,19 @@ int CHudScoreboard :: Draw( float flTime )
 		if( xend > safe[0] + safe[2] ) xend = safe[0] + safe[2];
 		if( ystart < safe[1] ) ystart = safe[1];
 		if( yend > safe[1] + safe[3] ) yend = safe[1] + safe[3];
+	}
+
+	// a full server didn't fit (the last players were cut off): taller board, then tighter rows
+	GetAllPlayersInfo();
+	int natural = max( 15, gHUD.GetCharHeight() + 3 );
+	float slots = ScoreboardSlots() - 1.0f;
+	s_iRowGap = natural;
+	if( !m_bForceDraw && slots * natural > yend - ystart - 4 )
+	{
+		ystart = max( (int)safe[1] + 8, 36 );
+		yend = min( (int)( safe[1] + safe[3] ) - 8, ScreenHeight - 36 );
+		int fit = (int)(( yend - ystart - 4 ) / slots );
+		s_iRowGap = max( gHUD.GetCharHeight() + 1, min( natural, fit ));
 	}
 
 	return DrawScoreboard(flTime);
@@ -485,6 +523,60 @@ int CHudScoreboard :: DrawTeams( float list_slot )
 	return 1;
 }
 
+// Steam avatars: with Steam login on, the engine asks the Steam helper for each player whose Steam
+// ID the server sends ("*sid", not every server does), which saves avatars/<steamid>.tga
+static struct { char sid[24]; int tex; float next; int asked; bool isFriend; } s_av[MAX_PLAYERS + 1];
+
+static int AvatarTexture( int slot )
+{
+	const char *sid = gEngfuncs.PlayerInfo_ValueForKey( slot, "*sid" );
+	if( !sid || !isdigit( (unsigned char)sid[0] ) || !strcmp( sid, "0" ))
+		return 0;
+	if( strcmp( s_av[slot].sid, sid ))
+	{
+		strncpy( s_av[slot].sid, sid, sizeof( s_av[slot].sid ) - 1 );
+		s_av[slot].tex = 0; s_av[slot].next = 0; s_av[slot].asked = 0;
+	}
+	if( s_av[slot].tex > 0 || s_av[slot].tex < 0 )
+		return s_av[slot].tex > 0 ? s_av[slot].tex : 0;
+	float now = gEngfuncs.GetClientTime();
+	if( now < s_av[slot].next && s_av[slot].next - now < 5.0f )
+		return 0;
+	s_av[slot].next = now + 1.0f;
+	char path[64];
+	snprintf( path, sizeof( path ), "avatars/%s.none", sid );
+	{
+		int len = 0; byte *f = gEngfuncs.COM_LoadFile( path, 5, &len );
+		if( f ) { gEngfuncs.COM_FreeFile( f ); s_av[slot].tex = -1; return 0; }
+	}
+	snprintf( path, sizeof( path ), "avatars/%s.tga", sid );
+	int len = 0; byte *f = gEngfuncs.COM_LoadFile( path, 5, &len );
+	if( f )
+	{
+		gEngfuncs.COM_FreeFile( f );
+		char fp[64];
+		snprintf( fp, sizeof( fp ), "avatars/%s.friend", sid );
+		byte *ff = gEngfuncs.COM_LoadFile( fp, 5, &len );
+		s_av[slot].isFriend = ff != NULL;
+		if( ff ) gEngfuncs.COM_FreeFile( ff );
+		s_av[slot].tex = gRenderAPI.GL_LoadTexture( path, NULL, 0, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+		return s_av[slot].tex;
+	}
+	return 0;
+}
+
+static void DrawAvatar( int tex, int x, int y, int size )
+{
+	float s = gHUD.m_flScale;
+	gEngfuncs.pTriAPI->RenderMode( kRenderTransAlpha );
+	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
+	gEngfuncs.pTriAPI->Color4f( 1, 1, 1, 1 );
+	gRenderAPI.GL_SelectTexture( 0 );
+	gRenderAPI.GL_Bind( 0, tex );
+	DrawUtils::Draw2DQuad( x * s, y * s, ( x + size ) * s, ( y + size ) * s );
+	gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
+}
+
 // returns the ypos where it finishes drawing
 int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *team )
 {
@@ -535,7 +627,19 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
 			FillRGBABlend( xstart, ypos, xend - xstart, ROW_GAP, 255, 255, 255, 15 );
 		}
 
-		DrawUtils::DrawHudString( g_Columns[COL_NAME].start + nameoffset, ypos, g_Columns[COL_NAME].start + 350, pl_info->name, r, g, b );
+		// the avatar left of the name when the Steam helper saved one (Steam login on)
+		int avatarShift = 0;
+		int tex = AvatarTexture( best_player );
+		if( tex > 0 )
+		{
+			int size = ROW_GAP - 2;
+			// a Steam friend: green frame around the avatar, like in Steam's CS
+			if( s_av[best_player].isFriend )
+				FillRGBABlend( g_Columns[COL_NAME].start + nameoffset - 1, ypos, size + 2, size + 2, 90, 200, 60, 255 );
+			DrawAvatar( tex, g_Columns[COL_NAME].start + nameoffset, ypos + 1, size );
+			avatarShift = size + 4;
+		}
+		DrawUtils::DrawHudString( g_Columns[COL_NAME].start + nameoffset + avatarShift, ypos, g_Columns[COL_NAME].start + 350, pl_info->name, r, g, b );
 
 		if( cl_showplayerversion->value == 0.0f )
 		{

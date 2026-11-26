@@ -1190,11 +1190,9 @@ int CStudioModelRenderer::StudioDrawPlayer(int flags, entity_state_t *pplayer)
 
 	if (flags & STUDIO_RENDER)
 	{
-		if (m_pCvarHiModels->value && m_pRenderModel != m_pCurrentEntity->model)
-			m_pCurrentEntity->curstate.body = 255;
-
-		if (!(m_pCvarDeveloper->value == 0 && gEngfuncs.GetMaxClients() == 1) && (m_pRenderModel == m_pCurrentEntity->model))
-			m_pCurrentEntity->curstate.body = 1;
+		// (Half-Life's cl_himodels picked the high body of player models: CS models have one body, and
+		// "255" / "1" turned on their backpack part, the defuse kit / bomb pack, on every player.
+		// The server's body is kept: the pack shows on the players who have one)
 
 		alight_t lighting;
 		vec3_t dir;

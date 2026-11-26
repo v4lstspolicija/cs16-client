@@ -494,8 +494,11 @@ int DLLEXPORT HUD_MobilityInterface( mobile_engfuncs_t *mobileapi )
 	return 0;
 }
 
+void SayText_InputPosition( int *x, int *y );
+// where the engine draws the line you type (HUD units): right under the chat lines, like Windows
 extern "C" void DLLEXPORT HUD_ChatInputPosition( int *x, int *y )
 {
+	SayText_InputPosition( x, y );
 }
 
 extern "C" int DLLEXPORT HUD_GetPlayerTeam(int iplayer)
@@ -646,3 +649,46 @@ private:
 };
 
 EXPOSE_SINGLE_INTERFACE(CClientExports, IGameClientExports, GAMECLIENTEXPORTS_INTERFACE_VERSION)
+
+// ---------------------------------------------------------------------
+// Steam-style Player List dialog in mainui (looked up with dlsym)
+extern "C" DLLEXPORT int CS16Client_GetPlayers( int *indexes, char ( *names )[64], int max )
+{
+	int count = 0;
+	if( !gEngfuncs.pfnGetPlayerInfo )
+		return 0;
+	for( int i = 1; i < MAX_PLAYERS + 1 && count < max; i++ )
+	{
+		hud_player_info_t info = {};
+		GetPlayerInfo( i, &info );
+		if( !info.name || !info.name[0] )
+			continue;
+		indexes[count] = i;
+		strncpy( names[count], info.name, 63 );
+		names[count][63] = 0;
+		count++;
+	}
+	return count;
+}
+
+// returns -1 for the local player, 1 if muted, 0 otherwise
+extern "C" DLLEXPORT int CS16Client_IsPlayerMuted( int index )
+{
+	hud_player_info_t info = {};
+	GetPlayerInfo( index, &info );
+	if( info.thisplayer )
+		return -1;
+	return GetClientVoice() && GetClientVoice()->IsPlayerBlocked( index ) ? 1 : 0;
+}
+
+// server name for the player list title ("Current players - <server>")
+extern "C" DLLEXPORT const char *CS16Client_GetServerName( void )
+{
+	return gHUD.m_szServerName;
+}
+
+extern "C" DLLEXPORT void CS16Client_SetPlayerMuted( int index, int muted )
+{
+	if( GetClientVoice())
+		GetClientVoice()->SetPlayerBlockedState( index, muted != 0 );
+}

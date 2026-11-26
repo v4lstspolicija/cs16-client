@@ -161,11 +161,13 @@ void CHudMessage::MessageScanNextChar( void )
 	// Fade-in / Fade-out
 	case 0:
 	case 1:
+	case 2: // the typed-out effect (letters one by one in a second colour) is shown whole and steady:
+	        // with the smooth HUD font the colour changes looked like flashing
 		destRed = destGreen = destBlue = 0;
 		blend = m_parms.fadeBlend;
 		break;
 
-	case 2:
+	case 99:
 		m_parms.charTime += m_parms.pMessage->fadein;
 		if ( m_parms.charTime > m_parms.time )
 		{
@@ -235,8 +237,8 @@ void CHudMessage::MessageScanStart( void )
 			m_parms.fadeBlend = 0;	// Pure source (on)
 		m_parms.charTime = 0;
 
-		if ( m_parms.pMessage->effect == 1 && (rand()%100) < 10 )
-			m_parms.charTime = 1;
+		// effect 1 "flicker" (a random frame in the second colour) is off: with the smooth HUD font
+		// it was a harsh flashing; it fades in and out like effect 0
 		break;
 
 	case 2:
@@ -459,6 +461,7 @@ void CHudMessage::MessageAdd( const char *pName, float time, qboolean hintMessag
 	int i, j;
 	client_textmessage_t *tempMessage;
 	client_textmessage_t *message;
+	bool replacedVisible = false;
 
 	for ( i = 0; i < maxHUDMessages; i++ )
 	{
@@ -567,12 +570,16 @@ void CHudMessage::MessageAdd( const char *pName, float time, qboolean hintMessag
 						{
 							delete[] message->pMessage;
 						}
+						// sent again (plugins resend their HUD text every second): it stays on, its time
+						// starts over, without fading in again (that blinked)
+						m_startTime[j] = time - ( m_pMessages[j].pMessage->effect == 2 ? 0.0f : m_pMessages[j].pMessage->fadein );
 						return;
 					}
 
 					// get rid of any other messages in same location (only one displays at a time)
 					if ( fabs( message->y - m_pMessages[j].pMessage->y ) < 0.0001 && fabs( message->x - m_pMessages[j].pMessage->x ) < 0.0001 )
 					{
+						replacedVisible = true; // the new text takes its place at once (a timer: no blink every second)
 						if( !strcmp( m_pMessages[j].pMessage->pName, "Custom" ) )
 						{
 							delete[] m_pMessages[j].pMessage->pMessage;
@@ -584,7 +591,7 @@ void CHudMessage::MessageAdd( const char *pName, float time, qboolean hintMessag
 
 			m_pMessages[i].pMessage = message;
 			// m_pMessages[i].font = font;
-			m_startTime[i] = time;
+			m_startTime[i] = replacedVisible && message->effect != 2 ? time - message->fadein : time;
 			return;
 		}
 	}

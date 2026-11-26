@@ -51,6 +51,8 @@ public:
 
 	virtual void  ShowVGUIMenu( int menuType, int param1, int param2 ) = 0;
 	virtual void  HideVGUIMenu( void ) = 0;
+	// added for the Mac build: Steam-style MOTD window (HTML is converted to text)
+	virtual void  ShowMOTD( const char *title, const char *text ) = 0;
 };
 
 #define GAMEMENUEXPORTS_INTERFACE_VERSION "GameMenuExports001"

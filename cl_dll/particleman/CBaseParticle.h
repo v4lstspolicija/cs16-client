@@ -62,6 +62,11 @@ public:
 	virtual void InitializeSprite(Vector org, Vector normal, model_s* sprite, float size, float brightness);
 	virtual void Force();
 
+	// Keep identical weather particles in one TriAPI/GL batch. The particle
+	// manager brackets all Draw calls with these and restores state once.
+	static void BeginDrawBatch();
+	static void EndDrawBatch();
+
 	float m_flSize;			 //scale of object
 	float m_flScaleSpeed;	 //speed at which object expands
 	float m_flContractSpeed; //speed at which object expands

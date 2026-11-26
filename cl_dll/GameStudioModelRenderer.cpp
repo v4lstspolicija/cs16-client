@@ -664,7 +664,7 @@ void CGameStudioModelRenderer::SetupClientAnimation(entity_state_t *pplayer)
 	if (!ent)
 		return;
 
-	curtime = gEngfuncs.GetClientTime();
+	IEngineStudio.GetTimes(NULL, &curtime, NULL);
 	dt = bound( 0.0, (curtime - oldtime), 1.0 );
 
 	oldtime = curtime;

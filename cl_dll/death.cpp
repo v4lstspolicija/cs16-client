@@ -101,14 +101,18 @@ int CHudDeathNotice :: Draw( float flTime )
 		//if ( gViewPort && gViewPort->AllowedToPrintText() )
 		//if ( !gHUD.m_iNoConsolePrint )
 		{
+			// line spacing follows the text size (hud_textsize), at least the old 20
+			int lw = 0, lh = 0;
+			DrawUtils::ConsoleStringSize( "M", &lw, &lh );
+			int gap = max( 20, lh + 4 );
 			// Draw the death notice
 			if( !g_iUser1 )
 			{
-				y = YRES(DEATHNOTICE_TOP) + 2 + (20 * i);  //!!!
+				y = YRES(DEATHNOTICE_TOP) + 2 + (gap * i);  //!!!
 			}
 			else
 			{
-				y = ScreenHeight / 5 + 2 + (20 * i);
+				y = ScreenHeight / 5 + 2 + (gap * i);
 			}
 
 			int id = (rgDeathNoticeList[i].iId == -1) ? m_HUD_d_skull : rgDeathNoticeList[i].iId;
