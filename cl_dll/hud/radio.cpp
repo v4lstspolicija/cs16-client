@@ -35,6 +35,8 @@ version.
 
 int CHudRadio::Init( )
 {
+	// mute the radio voice lines ("Fire in the hole!", "Enemy spotted!", ...) when set
+	CVAR_CREATE( "cl_radio_mute", "0", FCVAR_ARCHIVE );
 	HOOK_MESSAGE( gHUD.m_Radio, SendAudio );
 	HOOK_MESSAGE( gHUD.m_Radio, ReloadSound );
 	HOOK_MESSAGE( gHUD.m_Radio, BotVoice );
@@ -60,7 +62,8 @@ int CHudRadio::MsgFunc_SendAudio( const char *pszName, int iSize, void *pbuf )
 	char *sentence = reader.ReadString( );
 	int pitch = reader.ReadShort( );
 
-	Broadcast( sentence, pitch );
+	if( CVAR_GET_FLOAT( "cl_radio_mute" ) == 0.0f )
+		Broadcast( sentence, pitch );
 
 	if( SenderID >= 1 && SenderID <= MAX_PLAYERS )
 	{

@@ -298,12 +298,11 @@ size_t Localize_Format( char *dst, size_t dstsize, const char *fmt, const char *
 	}
 
 	size_t w = 0;
-#if LOCALIZE_FORMAT_BARE_PERCENT_S
-	int positional = 0;
-#endif
+	int positional = 0; // next arg for legacy sequential %s / %.Ns
 
 	for( const char *p = fmt; *p && w + 1 < dstsize; )
 	{
+		// explicit positional: %s1 .. %s9 -> argv[n-1] (the cstrike_english.txt style)
 		if( p[0] == '%' && p[1] == 's' && p[2] >= '1' && p[2] <= '9' )
 		{
 			int idx = p[2] - '1';
@@ -314,17 +313,36 @@ size_t Localize_Format( char *dst, size_t dstsize, const char *fmt, const char *
 			continue;
 		}
 
-#if LOCALIZE_FORMAT_BARE_PERCENT_S
-		if( p[0] == '%' && p[1] == 's' )
+		// legacy GoldSrc titles.txt specifiers: %s and %.Ns, which consume args in order
+		// (e.g. "Time Remaining:  %s:%.2s"). These used to be left untouched, so such strings
+		// showed raw "%s:%.2s" on screen. Honor them; only ever pull from the given argv, so a
+		// server-controlled format still can't read past the arguments it was handed.
+		if( p[0] == '%' )
 		{
-			const char *sub = ( positional < argc && argv[positional] ) ? argv[positional] : "";
-			positional++;
-			while( *sub && w + 1 < dstsize )
-				dst[w++] = *sub++;
-			p += 2;
-			continue;
+			const char *q = p + 1;
+			int prec = -1;
+			if( *q == '.' )
+			{
+				q++;
+				prec = 0;
+				while( *q >= '0' && *q <= '9' ) prec = prec * 10 + ( *q++ - '0' );
+			}
+			else while( *q >= '0' && *q <= '9' ) q++; // tolerate an (unsupported) width
+			if( *q == 's' )
+			{
+				const char *sub = ( positional < argc && argv[positional] ) ? argv[positional] : "";
+				positional++;
+				int n = 0;
+				while( *sub && w + 1 < dstsize && ( prec < 0 || n < prec ))
+				{
+					dst[w++] = *sub++;
+					n++;
+				}
+				p = q + 1;
+				continue;
+			}
+			// not a string specifier (%%, %d, a stray %): emit the '%' as-is
 		}
-#endif
 
 		dst[w++] = *p++;
 	}
