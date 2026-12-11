@@ -397,6 +397,30 @@ int CHudSayText :: MsgFunc_SayText( const char *pszName, int iSize, void *pbuf )
 		}
 	}
 
+	// chat processors put their own tags or a colour code in front of the token:
+	// "[STEAM VIP] [H-] [Unranked] #Cstrike_Chat_AllDead", "\x01#Spec_PlayerItem". The Steam game
+	// translates the token where it stands; keep the text around it (raw "#Cstrike_..." was shown)
+	static char wrapBuf[1024];
+	if( !fmt_tran )
+	{
+		const char *f = fmt.Get();
+		for( const char *h = strchr( f, '#' ); h && !fmt_tran; h = strchr( h + 1, '#' ))
+		{
+			for( int i = 0; i < sizeof( sayTextFmt ) / sizeof( sayTextFmt[0] ); i++ )
+			{
+				size_t kl = strlen( sayTextFmt[i].key );
+				if( strncasecmp( h, sayTextFmt[i].key, kl ) || isalnum( (unsigned char)h[kl] ) || h[kl] == '_' )
+					continue;
+				const char *val = sayTextFmt[i].value;
+				snprintf( wrapBuf, sizeof( wrapBuf ), "%.*s%s%s", (int)( h - f ), f, val, h + kl );
+				fmt_tran = wrapBuf;
+				allowDead = sayTextFmt[i].allowDead;
+				numArgs = sayTextFmt[i].numArgs;
+				break;
+			}
+		}
+	}
+
 	// an unknown "#Token": the game's own strings (titles / resource), never the raw token
 	static char locBuf[1024];
 	if( !fmt_tran && fmt[0] == '#' )

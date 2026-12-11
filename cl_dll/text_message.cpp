@@ -128,8 +128,14 @@ char *CHudTextMessage::LookupString( char *msg, int *msg_dest )
 		client_textmessage_t *clmsg = TextMessageGet( msg+1 );
 
 		if ( !clmsg || !(clmsg->pMessage) )
-			return (char*)msg; // lookup failed, so return the original string
-				
+		{
+			// not in titles.txt: the game's resource strings (cstrike_english.txt), like the Steam
+			// game; "#Spec_PlayerItem" (chat plugins' plain line) isn't in either: it is just %s1
+			if( !strcasecmp( msg, "#Spec_PlayerItem" ))
+				return (char*)"%s1";
+			return (char*)Localize( msg ); // the original string when it isn't there either
+		}
+
 		if ( msg_dest )
 		{
 			// check to see if titles.txt info overrides msg destination
