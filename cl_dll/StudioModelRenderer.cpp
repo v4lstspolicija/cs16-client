@@ -1260,6 +1260,27 @@ void CStudioModelRenderer::StudioCalcAttachments(void)
 
 	for (i = 0; i < m_pStudioHeader->numattachments; i++)
 		VectorTransform(pattachment[i].org, (*m_plighttransform)[pattachment[i].bone], m_pCurrentEntity->attachment[i]);
+
+	// viewmodel_fov (renderer) draws the weapon in your hands wider or narrower than the world; the
+	// muzzle flash belongs to the world, so its point moves to where the barrel is seen
+	if (m_pCurrentEntity == gEngfuncs.GetViewModel())
+	{
+		static cvar_t *fov;
+		if (!fov) fov = gEngfuncs.pfnGetCvarPointer("viewmodel_fov");
+		float f = fov ? max(54.0f, min(fov->value, 120.0f)) : 90.0f;
+		if (f != 90.0f)
+		{
+			float k = 1.0f / tan(f * M_PI / 360.0f);
+			for (i = 0; i < m_pStudioHeader->numattachments && i < 4; i++)
+			{
+				Vector at = m_pCurrentEntity->attachment[i], org = m_vRenderOrigin;
+				Vector d = at - org;
+				Vector n = m_vNormal, fwd = n * DotProduct(d, n);
+				at = org + fwd + (d - fwd) * k;
+				VectorCopy(at, m_pCurrentEntity->attachment[i]);
+			}
+		}
+	}
 }
 
 void CStudioModelRenderer::StudioRenderModel(float *lightdir)

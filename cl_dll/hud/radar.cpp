@@ -91,6 +91,10 @@ int CHudRadar::Init()
 	m_iFlags = HUD_DRAW;
 
 	cl_radartype = CVAR_CREATE( "cl_radartype", "0", FCVAR_ARCHIVE );
+	cl_radar_zoom = CVAR_CREATE( "cl_radar_zoom", "1", FCVAR_ARCHIVE );
+	cl_radar_names = CVAR_CREATE( "cl_radar_names", "0", FCVAR_ARCHIVE );
+	cl_radar_deaths = CVAR_CREATE( "cl_radar_deaths", "0", FCVAR_ARCHIVE );
+	for( int i = 0; i < 33; i++ ) m_Deaths[i].until = 0.0f;
 
 	bTexturesInitialized = bUseRenderAPI = false;
 
@@ -98,8 +102,19 @@ int CHudRadar::Init()
 	return 1;
 }
 
+void CHudRadar::AddDeath( int victim, const Vector &pos )
+{
+	if( victim < 1 || victim > MAX_PLAYERS ||
+		g_PlayerExtraInfo[victim].teamnumber != g_PlayerExtraInfo[gHUD.m_Scoreboard.m_iPlayerNum].teamnumber )
+		return;
+	m_Deaths[victim].pos = pos;
+	m_Deaths[victim].until = gHUD.m_flTime + 8.0f;
+}
+
 void CHudRadar::Reset()
 {
+	for( int i = 0; i < 33; i++ ) m_Deaths[i].until = 0.0f;
+
 	// make radar don't draw old players after new map
 	for( int i = 0; i < 34; i++ )
 	{
@@ -307,6 +322,20 @@ int CHudRadar::Draw(float flTime)
 		gEngfuncs.pTriAPI->Brightness( 1 );
 	}
 
+	if( cl_radar_deaths->value )
+	{
+		for( int i = 1; i < 33; i++ )
+		{
+			// (until too far ahead: the clock went back, a new map)
+			if( m_Deaths[i].until <= flTime || m_Deaths[i].until > flTime + 9.0f )
+				continue;
+			Vector pos = WorldToRadar( gHUD.m_vecOrigin, m_Deaths[i].pos, gHUD.m_vecAngles );
+			DrawCross( pos.x, pos.y, 255, 160, 40, 255 );
+		}
+	}
+
+	struct { int player, x, y; } names[33];
+	int numNames = 0;
 	for(int i = 0; i < 33; i++)
 	{
 		// skip local player and dead players
@@ -337,6 +366,9 @@ int CHudRadar::Draw(float flTime)
 		Vector pos = WorldToRadar(gHUD.m_vecOrigin, g_PlayerExtraInfo[i].origin, gHUD.m_vecAngles);
 
 		DrawZAxis( pos, r, g, b, 255 );
+		names[numNames].player = i;
+		names[numNames].x = pos.x;
+		names[numNames++].y = pos.y;
 	}
 
 	// Terrorist specific code( C4 Bomb )
@@ -377,6 +409,40 @@ int CHudRadar::Draw(float flTime)
 			{
 				DrawZAxis( pos, 4, 25, 110, 255 );
 			}
+		}
+	}
+
+	// the names after all the dots (drawing text changes the render mode)
+	if( cl_radar_names->value )
+	{
+		struct { int x0, y0, x1, y1; } used[33];
+		int numUsed = 0;
+		for( int i = 0; i < numNames; i++ )
+		{
+			const char *full = g_PlayerInfoList[names[i].player].name;
+			if( !full || !*full ) continue;
+			char name[12]; // enough to know who; never half a UTF-8 letter
+			strlcpy( name, full, sizeof( name ));
+			int n = strlen( name );
+			if( full[n] && ( full[n] & 0xC0 ) == 0x80 )
+			{
+				while( n > 0 && ( name[n - 1] & 0xC0 ) == 0x80 ) n--;
+				if( n > 0 ) n--;
+				name[n] = 0;
+			}
+			int w = 0, h = 0;
+			DrawUtils::ConsoleStringSize( name, &w, &h );
+			int x = max( 0, iMaxRadius + names[i].x - w / 2 );
+			int y = iMaxRadius + names[i].y + 3;
+			// teammates close together: one name over another can't be read, the first one stays
+			bool free = true;
+			for( int j = 0; j < numUsed && free; j++ )
+				free = x >= used[j].x1 || x + w <= used[j].x0 || y >= used[j].y1 || y + h <= used[j].y0;
+			if( !free ) continue;
+			used[numUsed].x0 = x; used[numUsed].x1 = x + w;
+			used[numUsed].y0 = y; used[numUsed++].y1 = y + h;
+			DrawUtils::SetConsoleTextColor( 0.85f, 0.85f, 0.85f );
+			DrawUtils::DrawConsoleString( x, y, name );
 		}
 	}
 
@@ -488,7 +554,7 @@ void CHudRadar::DrawFlippedT( int x, int y, int r, int g, int b, int a )
 Vector CHudRadar::WorldToRadar(const Vector vPlayerOrigin, const Vector vObjectOrigin, const Vector vAngles  )
 {
 	Vector2D diff = vObjectOrigin.Make2D() - vPlayerOrigin.Make2D();
-	const float RADAR_SCALE = 32.0f;
+	const float RADAR_SCALE = 32.0f / max( 0.5f, min( cl_radar_zoom->value, 4.0f ));
 
 	// Supply epsilon values to avoid divide-by-zero
 	if( diff.x == 0 )

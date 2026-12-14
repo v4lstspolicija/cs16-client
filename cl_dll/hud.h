@@ -515,6 +515,9 @@ private:
 	int m_HUD_d_skull;  // sprite index of skull icon
 	int m_HUD_d_headshot;
 	cvar_t *hud_deathnotice_time;
+	cvar_t *hud_deathnotice_max;  // lines at most (4 like the original)
+	cvar_t *hud_deathnotice_info; // who helped and how (wall, no scope...), when the server tells
+	cvar_t *hud_deathnotice_own;  // your own kills and deaths on a dark bar
 };
 
 //

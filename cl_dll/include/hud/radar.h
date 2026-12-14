@@ -30,9 +30,16 @@ public:
 	int MsgFunc_HostagePos(const char *pszName, int iSize, void *pbuf);
 	int MsgFunc_HostageK(const char *pszName, int iSize, void *pbuf);
 	int MsgFunc_Location(const char *pszName, int iSize, void *pbuf);
+
+	void AddDeath( int victim, const Vector &pos ); // from DeathMsg, when the server sends it
 private:
 
 	cvar_t *cl_radartype;
+	cvar_t *cl_radar_zoom;   // 1 like the original, 2 = half as far (dots twice as far apart)
+	cvar_t *cl_radar_names;  // teammates' names at their dots
+	cvar_t *cl_radar_deaths; // an X where a teammate fell, for some seconds
+
+	struct death_t { Vector pos; float until; } m_Deaths[33];
 
 	int InitBuiltinTextures();
 	void DrawPlayerLocation(int y);

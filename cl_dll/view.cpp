@@ -81,6 +81,14 @@ cvar_t	*cl_bobup;
 cvar_t	*cl_waterdist;
 cvar_t	*cl_chasedist;
 cvar_t	*cl_weaponlag;
+
+// the weapon in your hands: where it sits and how it moves while walking (only the picture,
+// shots go where they always went)
+cvar_t	*viewmodel_offset_x; // right
+cvar_t	*viewmodel_offset_y; // forward
+cvar_t	*viewmodel_offset_z; // up
+cvar_t	*viewmodel_disable_shift; // 1 = no small shift when looking up or down
+cvar_t	*cl_bobstyle; // 0 classic, 1 steady, 2 side to side
 cvar_t	*cl_quakeguns;
 
 // These cvars are not registered (so users can't cheat), so set the ->value field directly
@@ -676,6 +684,37 @@ void V_CalcViewModelLag( ref_params_t *pparams, Vector &origin, Vector &angles )
 	}
 }
 
+// the weapon's place after the classic code has put it at the eyes: cl_bobstyle 2's own movement
+// and the viewmodel_offset_* settings
+static void V_PlaceViewModel( ref_params_t *pparams, cl_entity_t *view )
+{
+	static float phase, amount;
+	Vector move( viewmodel_offset_x->value, viewmodel_offset_y->value, viewmodel_offset_z->value );
+	for( int i = 0; i < 3; i++ )
+		move[i] = max( -10.0f, min( move[i], 10.0f ));
+
+	if( cl_bobstyle->value == 2.0f )
+	{
+		// one step to each side in 0.8 s at running speed, the weapon dips in the middle of each:
+		// a lying "8". Eases in and out, and stops in the air
+		float speed = pparams->onground > 0 ? min( pparams->simvel.Make2D().Length() / 250.0f, 1.0f ) : 0.0f;
+		float dt = max( 0.0f, min( pparams->frametime, 0.1f ));
+		amount += ( speed - amount ) * min( 1.0f, dt * 8.0f );
+		phase = fmod( phase + dt * ( M_PI * 2.0f / 0.8f ) * ( 0.5f + 0.5f * amount ), M_PI * 2.0f );
+		move.x += sin( phase ) * 0.55f * amount;
+		move.z -= fabs( cos( phase )) * 0.35f * amount;
+		move.y -= 0.4f * amount;
+	}
+	else
+		phase = amount = 0.0f;
+
+	if( move.x || move.y || move.z )
+	{
+		for( int i = 0; i < 3; i++ )
+			view->origin[i] += pparams->right[i] * move.x + pparams->forward[i] * move.y + pparams->up[i] * move.z;
+	}
+}
+
 /*
 ==================
 V_CalcRefdef
@@ -865,21 +904,31 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
 	// Let the viewmodel shake at about 10% of the amplitude
 	gEngfuncs.V_ApplyShake( view->origin, view->angles, 0.9 );
 
-	for ( i = 0; i < 3; i++ )
+	view->origin[2] += bob; // with the eyes
+	if ( cl_bobstyle->value == 0.0f )
 	{
-		view->origin[ i ] += bob * 0.4 * pparams->forward[ i ];
-	}
-	view->origin[2] += bob;
+		for ( i = 0; i < 3; i++ )
+		{
+			view->origin[ i ] += bob * 0.4 * pparams->forward[ i ];
+		}
 
-	// throw in a little tilt.
-	view->angles[YAW]   -= bob * 0.5;
-	view->angles[ROLL]  -= bob * 1;
-	view->angles[PITCH] -= bob * 0.3;
+		// throw in a little tilt.
+		view->angles[YAW]   -= bob * 0.5;
+		view->angles[ROLL]  -= bob * 1;
+		view->angles[PITCH] -= bob * 0.3;
+	}
 
 	// pushing the view origin down off of the same X/Z plane as the ent's origin will give the
 	// gun a very nice 'shifting' effect when the player looks up/down. If there is a problem
 	// with view model distortion, this may be a cause. (SJB).
-	view->origin[2] -= 1;
+	if ( viewmodel_disable_shift->value )
+	{
+		VectorSubtract( view->origin, pparams->up, view->origin );
+	}
+	else
+		view->origin[2] -= 1;
+
+	V_PlaceViewModel( pparams, view );
 
 	// fudge position around to keep amount of weapon visible
 	// roughly equal with different FOV
@@ -1890,4 +1939,10 @@ void V_Init (void)
 
 	cl_quakeguns		= gEngfuncs.pfnRegisterVariable( "cl_quakeguns", "0", FCVAR_ARCHIVE );
 	cl_weaponlag		= gEngfuncs.pfnRegisterVariable( "cl_weaponlag", "0", FCVAR_ARCHIVE );
+
+	viewmodel_offset_x	= gEngfuncs.pfnRegisterVariable( "viewmodel_offset_x", "0", FCVAR_ARCHIVE );
+	viewmodel_offset_y	= gEngfuncs.pfnRegisterVariable( "viewmodel_offset_y", "0", FCVAR_ARCHIVE );
+	viewmodel_offset_z	= gEngfuncs.pfnRegisterVariable( "viewmodel_offset_z", "0", FCVAR_ARCHIVE );
+	viewmodel_disable_shift	= gEngfuncs.pfnRegisterVariable( "viewmodel_disable_shift", "0", FCVAR_ARCHIVE );
+	cl_bobstyle		= gEngfuncs.pfnRegisterVariable( "cl_bobstyle", "0", FCVAR_ARCHIVE );
 }
