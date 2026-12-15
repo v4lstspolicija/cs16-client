@@ -110,6 +110,7 @@ public:
 
 	vec3_t				m_cameraOrigin;	// a help camera
 	vec3_t				m_cameraAngles;	// and it's angles
+	struct model_s * m_MapSprite;	// each layer image is saved in one sprite, where each tile is a sprite frame (the radar map uses it too)
 
 
 private:
@@ -130,7 +131,6 @@ private:
 
 	wrect_t		m_crosshairRect;
 
-	struct model_s * m_MapSprite;	// each layer image is saved in one sprite, where each tile is a sprite frame
 	float		m_flNextObserverInput;
 	float		m_zoomDelta;
 	float		m_moveDelta;

@@ -95,6 +95,10 @@ void DLLEXPORT HUD_TxferLocalOverrides( struct entity_state_s *state, const stru
 
 	// Fire prevention
 	state->iuser4 = client->iuser4;
+
+	// the real health (signed 10 bits in delta.lst: up to 511); the Health message stops at 255
+	extern int g_iClientDataHealth;
+	g_iClientDataHealth = (int)client->health;
 }
 
 /*

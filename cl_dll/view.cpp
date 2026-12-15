@@ -31,6 +31,7 @@
 #include "hltv.h"
 #include "r_studioint.h"
 #include "com_model.h"
+#include "studio.h"
 #include "kbutton.h"
 #include "input.h"
 #include "com_weapons.h"
@@ -89,6 +90,7 @@ cvar_t	*viewmodel_offset_y; // forward
 cvar_t	*viewmodel_offset_z; // up
 cvar_t	*viewmodel_disable_shift; // 1 = no small shift when looking up or down
 cvar_t	*cl_bobstyle; // 0 classic, 1 steady, 2 side to side
+cvar_t	*viewmodel_lag; // weapon sway when turning: 0 off, 1, 2
 cvar_t	*cl_quakeguns;
 
 // These cvars are not registered (so users can't cheat), so set the ->value field directly
@@ -184,13 +186,15 @@ float V_CalcBob ( struct ref_params_s *pparams )
 	cycle = bobtime - (int)( bobtime / cl_bobcycle->value ) * cl_bobcycle->value;
 	cycle /= cl_bobcycle->value;
 
-	if ( cycle < cl_bobup->value )
+	// cl_bobup 0 or 1 would divide by zero below (the weapon would vanish)
+	float bobup = max( 0.01f, min( cl_bobup->value, 0.99f ));
+	if ( cycle < bobup )
 	{
-		cycle = M_PI * cycle / cl_bobup->value;
+		cycle = M_PI * cycle / bobup;
 	}
 	else
 	{
-		cycle = M_PI + M_PI * ( cycle - cl_bobup->value )/( 1.0 - cl_bobup->value );
+		cycle = M_PI + M_PI * ( cycle - bobup )/( 1.0 - bobup );
 	}
 
 	// bob is proportional to simulated velocity in the xy plane
@@ -686,6 +690,129 @@ void V_CalcViewModelLag( ref_params_t *pparams, Vector &origin, Vector &angles )
 
 // the weapon's place after the classic code has put it at the eyes: cl_bobstyle 2's own movement
 // and the viewmodel_offset_* settings
+
+/*
+==================
+Weapon inspect ("inspect", Options > Keys "Inspect weapon")
+
+A model that has an animation of its own for it ("inspect" / "lookat" in its name, as custom
+weapon models have) plays that one. The game's own models have none: then the weapon itself is
+turned towards you and back in about 2.5 seconds. Only while the weapon idles (not shooting,
+reloading, drawing or zoomed); anything it does cancels it at once. Only you see it.
+==================
+*/
+static float s_inspectStart = -1.0f;
+static int s_inspectSeq = -1;		// the weapon animation it started from
+static struct model_s *s_inspectModel;
+
+static mstudioseqdesc_t *V_WeaponSeq( cl_entity_t *view, int seq, int *count )
+{
+	if( !view || !view->model || view->model->type != mod_studio )
+		return NULL;
+	studiohdr_t *hdr = (studiohdr_t *)IEngineStudio.Mod_Extradata( view->model );
+	if( !hdr || hdr->numseq <= 0 )
+		return NULL;
+	if( count ) *count = hdr->numseq;
+	if( seq < 0 || seq >= hdr->numseq )
+		return NULL;
+	return (mstudioseqdesc_t *)((byte *)hdr + hdr->seqindex ) + seq;
+}
+
+// the weapon is doing nothing: an idle animation, or the last one has ended
+static bool V_WeaponIdle( cl_entity_t *view )
+{
+	mstudioseqdesc_t *seq = V_WeaponSeq( view, view->curstate.sequence, NULL );
+	if( !seq )
+		return false;
+	if( !strncasecmp( seq->label, "idle", 4 ) || strstr( seq->label, "_idle" ))
+		return true;
+	float length = seq->fps > 0 ? seq->numframes / seq->fps : 0.0f;
+	return gEngfuncs.GetClientTime() - view->curstate.animtime > length + 0.1f;
+}
+
+static void V_Inspect_f( void )
+{
+	cl_entity_t *view = gEngfuncs.GetViewModel();
+	if( !view || !view->model || g_iUser1 || gHUD.m_fPlayerDead || CL_IsDead() )
+		return;
+	if( gHUD.m_iFOV && gHUD.m_iFOV < 90 ) // zoomed
+		return;
+	if( !V_WeaponIdle( view ))
+		return;
+	if( s_inspectStart >= 0 && gEngfuncs.GetClientTime() - s_inspectStart < 0.6f )
+		return;
+
+	// the model's own animation, if it has one
+	int count = 0;
+	V_WeaponSeq( view, 0, &count );
+	for( int i = 0; i < count; i++ )
+	{
+		mstudioseqdesc_t *seq = V_WeaponSeq( view, i, NULL );
+		if( seq && ( strcasestr( seq->label, "inspect" ) || strcasestr( seq->label, "lookat" )))
+		{
+			// the USP / M4A1 without silencer: its own one if there is
+			if( strstr( seq->label, "unsil" ) == NULL && i + 1 < count )
+			{
+				mstudioseqdesc_t *cur = V_WeaponSeq( view, view->curstate.sequence, NULL ), *next = V_WeaponSeq( view, i + 1, NULL );
+				if( cur && next && strstr( cur->label, "unsil" ) && strstr( next->label, "unsil" ))
+					i++;
+			}
+			gEngfuncs.pfnWeaponAnim( i, view->curstate.body );
+			s_inspectStart = -1.0f;
+			return;
+		}
+	}
+
+	s_inspectStart = gEngfuncs.GetClientTime();
+	s_inspectSeq = view->curstate.sequence;
+	s_inspectModel = view->model;
+}
+
+static float V_Smooth( float a, float b, float t )
+{
+	t = max( 0.0f, min( t, 1.0f ));
+	t = t * t * ( 3.0f - 2.0f * t );
+	return a + ( b - a ) * t;
+}
+
+// turned towards you (the side of the weapon), a little over, and back
+static void V_InspectPose( cl_entity_t *view, ref_params_t *pparams )
+{
+	if( s_inspectStart < 0 )
+		return;
+	const float length = 2.6f;
+	float t = gEngfuncs.GetClientTime() - s_inspectStart;
+	bool zoomed = gHUD.m_iFOV && gHUD.m_iFOV < 90;
+	if( t < 0 || t > length || view->model != s_inspectModel || zoomed || g_iUser1 || CL_IsDead()
+		|| ( view->curstate.sequence != s_inspectSeq && !V_WeaponIdle( view )))
+	{
+		s_inspectStart = -1.0f;
+		return;
+	}
+	// key poses: { time, pitch, yaw, roll, right, forward, up }
+	static const float keys[][7] =
+	{
+		{ 0.00f,   0,  0,   0,  0,  0, 0 },
+		{ 0.45f,  -6, 24, -28, -3, -2, 1.5f },
+		{ 1.30f,  -4, 30, -34, -3.5f, -2, 1.5f },
+		{ 1.75f,   8, 14,  12, -2, -1, 0.5f },
+		{ 2.10f,   6, 10,  10, -1.5f, -1, 0.5f },
+		{ 2.60f,   0,  0,   0,  0,  0, 0 },
+	};
+	int k = 0;
+	while( k < (int)( sizeof( keys ) / sizeof( keys[0] )) - 2 && t > keys[k + 1][0] )
+		k++;
+	float f = ( t - keys[k][0] ) / ( keys[k + 1][0] - keys[k][0] );
+	float v[6];
+	for( int i = 0; i < 6; i++ )
+		v[i] = V_Smooth( keys[k][i + 1], keys[k + 1][i + 1], f );
+	view->angles[PITCH] += v[0];
+	view->angles[YAW] += v[1];
+	view->angles[ROLL] += v[2];
+	for( int i = 0; i < 3; i++ )
+		view->origin[i] += pparams->right[i] * v[3] + pparams->forward[i] * v[4] + pparams->up[i] * v[5];
+}
+
 static void V_PlaceViewModel( ref_params_t *pparams, cl_entity_t *view )
 {
 	static float phase, amount;
@@ -713,6 +840,32 @@ static void V_PlaceViewModel( ref_params_t *pparams, cl_entity_t *view )
 		for( int i = 0; i < 3; i++ )
 			view->origin[i] += pparams->right[i] * move.x + pparams->forward[i] * move.y + pparams->up[i] * move.z;
 	}
+	V_InspectPose( view, pparams );
+
+	// the weapon lags a little behind when you turn and catches up (viewmodel_lag: 0 off, 1 normal, 2 strong)
+	static float lagYaw, lagPitch, lastYaw, lastPitch;
+	static bool lagInit;
+	float lag = max( 0.0f, min( viewmodel_lag->value, 2.0f ));
+	float dt = max( 0.0f, min( pparams->frametime, 0.1f ));
+	if( lag > 0.0f && dt > 0.0f && lagInit )
+	{
+		float dyaw = pparams->viewangles[YAW] - lastYaw, dpitch = pparams->viewangles[PITCH] - lastPitch;
+		while( dyaw > 180.0f ) dyaw -= 360.0f;
+		while( dyaw < -180.0f ) dyaw += 360.0f;
+		float ty = max( -5.0f, min( -dyaw / dt * 0.010f * lag, 5.0f ));
+		float tp = max( -4.0f, min( -dpitch / dt * 0.008f * lag, 4.0f ));
+		float k = min( 1.0f, dt * 12.0f );
+		lagYaw += ( ty - lagYaw ) * k;
+		lagPitch += ( tp - lagPitch ) * k;
+		view->angles[YAW] += lagYaw;
+		view->angles[PITCH] -= lagPitch;
+		for( int i = 0; i < 3; i++ )
+			view->origin[i] += pparams->right[i] * ( lagYaw * 0.12f ) + pparams->up[i] * ( lagPitch * 0.10f );
+	}
+	else lagYaw = lagPitch = 0.0f;
+	lastYaw = pparams->viewangles[YAW];
+	lastPitch = pparams->viewangles[PITCH];
+	lagInit = true;
 }
 
 /*
@@ -1945,4 +2098,6 @@ void V_Init (void)
 	viewmodel_offset_z	= gEngfuncs.pfnRegisterVariable( "viewmodel_offset_z", "0", FCVAR_ARCHIVE );
 	viewmodel_disable_shift	= gEngfuncs.pfnRegisterVariable( "viewmodel_disable_shift", "0", FCVAR_ARCHIVE );
 	cl_bobstyle		= gEngfuncs.pfnRegisterVariable( "cl_bobstyle", "0", FCVAR_ARCHIVE );
+	gEngfuncs.pfnAddCommand( "inspect", V_Inspect_f );
+	viewmodel_lag		= gEngfuncs.pfnRegisterVariable( "viewmodel_lag", "0", FCVAR_ARCHIVE );
 }

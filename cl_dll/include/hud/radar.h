@@ -31,6 +31,7 @@ public:
 	int MsgFunc_HostageK(const char *pszName, int iSize, void *pbuf);
 	int MsgFunc_Location(const char *pszName, int iSize, void *pbuf);
 
+	void DrawMap( float flTime ); // radar_map.cpp
 	void AddDeath( int victim, const Vector &pos ); // from DeathMsg, when the server sends it
 private:
 
@@ -38,6 +39,9 @@ private:
 	cvar_t *cl_radar_zoom;   // 1 like the original, 2 = half as far (dots twice as far apart)
 	cvar_t *cl_radar_names;  // teammates' names at their dots
 	cvar_t *cl_radar_deaths; // an X where a teammate fell, for some seconds
+	cvar_t *cl_radar_map;    // 0 off, 1 overview picture (else walkable places), 2 walkable places
+	cvar_t *cl_radar_map_alpha;
+	cvar_t *cl_radar_health; // teammates' health under their dots (servers that send it)
 
 	struct death_t { Vector pos; float until; } m_Deaths[33];
 
@@ -56,6 +60,7 @@ private:
 	Vector WorldToRadar(const Vector vPlayerOrigin, const Vector vObjectOrigin, const Vector vAngles );
 	inline void DrawColoredTexture( int x, int y, int size, byte r, byte g, byte b, byte a, int texHandle );
 
+public:
 	bool bUseRenderAPI, bTexturesInitialized;
 	int hCross, hT, hFlippedT;
 	int iMaxRadius;

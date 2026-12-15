@@ -38,7 +38,22 @@ int CHud::UpdateClientData(client_data_t *cdata, float time)
 
 	Think();
 
-	cdata->fov = m_iFOV;
+	// zoom_smooth: the AUG / SG 552 zoom eases in and out (seconds; 0 = at once, as original).
+	// Sniper scopes stay instant (their black overlay snaps on)
+	static cvar_t *zoom_smooth;
+	static float s_fov, s_last;
+	if( !zoom_smooth )
+		zoom_smooth = CVAR_CREATE( "zoom_smooth", "0", FCVAR_ARCHIVE );
+	float target = (float)m_iFOV, dt = time - s_last;
+	s_last = time;
+	if( zoom_smooth->value <= 0.0f || target <= 40.0f || s_fov <= 40.0f || dt <= 0.0f || dt > 0.5f || !s_fov )
+		s_fov = target;
+	else
+	{
+		s_fov += ( target - s_fov ) * min( 1.0f, dt / max( 0.01f, zoom_smooth->value * 0.3f ));
+		if( fabs( s_fov - target ) < 0.05f ) s_fov = target;
+	}
+	cdata->fov = s_fov;
 	
 	v_idlescale = m_iConcussionEffect;
 

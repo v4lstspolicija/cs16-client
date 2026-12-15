@@ -56,6 +56,8 @@ int giDmgFlags[NUM_DMG_TYPES] =
 	DMG_HALLUC
 };
 
+static int MsgFunc_HealthNEx( const char *pszName, int iSize, void *pbuf );
+
 int CHudHealth::Init(void)
 {
 	HOOK_MESSAGE(gHUD.m_Health, Health);
@@ -63,6 +65,7 @@ int CHudHealth::Init(void)
 	HOOK_MESSAGE(gHUD.m_Health, ScoreAttrib);
 	HOOK_MESSAGE(gHUD.m_Health, ClCorpse);
 	HOOK_MESSAGE( gHUD.m_Health, HealthInfo );
+	gEngfuncs.pfnHookUserMsg( "HealthNEx", MsgFunc_HealthNEx );
 	HOOK_MESSAGE( gHUD.m_Health, Account );
 
 	m_iHealth = 100;
@@ -123,11 +126,28 @@ int CHudHealth::VidInit(void)
 	return 1;
 }
 
+int g_iClientDataHealth; // entity.cpp, every frame
+
+// servers made for NextClient send the health above 255 with a message of their own (a long)
+static int MsgFunc_HealthNEx( const char *pszName, int iSize, void *pbuf )
+{
+	BufferReader reader( pszName, pbuf, iSize );
+	int x = reader.ReadLong();
+	gHUD.m_Health.m_iFlags |= HUD_DRAW;
+	if( x != gHUD.m_Health.m_iHealth )
+	{
+		gHUD.m_Health.m_fFade = FADE_TIME;
+		gHUD.m_Health.m_iHealth = x;
+	}
+	return 1;
+}
+
 int CHudHealth:: MsgFunc_Health(const char *pszName,  int iSize, void *pbuf )
 {
 	// TODO: update local health data
 	BufferReader reader( pszName, pbuf, iSize );
-	int x = reader.ReadByte();
+	// one byte (0..255) as Valve sends it; a server that sends more gets read whole
+	int x = iSize >= 4 ? reader.ReadLong() : iSize >= 2 ? reader.ReadShort() : reader.ReadByte();
 
 	m_iFlags |= HUD_DRAW;
 
@@ -283,8 +303,16 @@ void CHudHealth::DrawHealthBar( float flTime )
 
 		int idx = gEngfuncs.GetLocalPlayer()->index;
 
-		if( idx >= 1 && idx <= MAX_PLAYERS && g_PlayerExtraInfo[idx].sb_health > 255 )
-			x = DrawUtils::DrawHudNumber2( x, y, g_PlayerExtraInfo[idx].sb_health, r, g, b );
+		// health above 255: the message says 255, the player's own data (or the scoreboard's) the real number
+		int real = m_iHealth;
+		if( m_iHealth >= 255 && g_iClientDataHealth > real && !g_iUser1 )
+			real = g_iClientDataHealth;
+		if( m_iHealth >= 255 && idx >= 1 && idx <= MAX_PLAYERS && g_PlayerExtraInfo[idx].sb_health > real )
+			real = g_PlayerExtraInfo[idx].sb_health;
+		if( real > 999 )
+			x = DrawUtils::DrawHudNumber2( x, y, real, r, g, b );
+		else if( real > 255 )
+			x = DrawUtils::DrawHudNumber( x, y, DHN_3DIGITS | DHN_DRAWZERO, real, r, g, b );
 		else
 			x = DrawUtils::DrawHudNumber( x, y, DHN_3DIGITS | DHN_DRAWZERO, m_iHealth, r, g, b );
 	}

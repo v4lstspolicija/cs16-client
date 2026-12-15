@@ -159,6 +159,9 @@ int CHud :: Redraw( float flTime, int intermission )
 
 	g_accept_utf8 = !stricmp( cl_charset->string, "utf-8" );
 
+	void Perf_Draw( void );
+	Perf_Draw(); // cl_perf
+
 	return 1;
 }
 

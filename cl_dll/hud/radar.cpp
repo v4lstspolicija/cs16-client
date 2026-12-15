@@ -94,6 +94,9 @@ int CHudRadar::Init()
 	cl_radar_zoom = CVAR_CREATE( "cl_radar_zoom", "1", FCVAR_ARCHIVE );
 	cl_radar_names = CVAR_CREATE( "cl_radar_names", "0", FCVAR_ARCHIVE );
 	cl_radar_deaths = CVAR_CREATE( "cl_radar_deaths", "0", FCVAR_ARCHIVE );
+	cl_radar_map = CVAR_CREATE( "cl_radar_map", "0", FCVAR_ARCHIVE );
+	cl_radar_health = CVAR_CREATE( "cl_radar_health", "0", FCVAR_ARCHIVE );
+	cl_radar_map_alpha = CVAR_CREATE( "cl_radar_map_alpha", "0.8", FCVAR_ARCHIVE );
 	for( int i = 0; i < 33; i++ ) m_Deaths[i].until = 0.0f;
 
 	bTexturesInitialized = bUseRenderAPI = false;
@@ -315,6 +318,8 @@ int CHudRadar::Draw(float flTime)
 		SPR_DrawAdditive( 0, 0, 0, &m_hRadarOpaque.rect );
 	}
 
+	DrawMap( flTime );
+
 	if( bUseRenderAPI )
 	{
 		gEngfuncs.pTriAPI->RenderMode( kRenderTransAdd );
@@ -366,6 +371,20 @@ int CHudRadar::Draw(float flTime)
 		Vector pos = WorldToRadar(gHUD.m_vecOrigin, g_PlayerExtraInfo[i].origin, gHUD.m_vecAngles);
 
 		DrawZAxis( pos, r, g, b, 255 );
+		// health under the dot, when the server sends it (ReGameDLL scoreboard_showhealth: HealthInfo)
+		if( cl_radar_health->value && g_PlayerExtraInfo[i].sb_health > 0 )
+		{
+			float hp = min( g_PlayerExtraInfo[i].sb_health, 100 ) / 100.0f;
+			int hr = hp > 0.5f ? (int)( 255 * ( 1.0f - hp ) * 2 ) : 255, hg = hp > 0.5f ? 255 : (int)( 255 * hp * 2 );
+			int bx = iMaxRadius + (int)pos.x - 4, by = iMaxRadius + (int)pos.y + 3;
+			FillRGBABlend( bx - 1, by - 1, 10, 3, 0, 0, 0, 200 );
+			FillRGBABlend( bx, by, max( 1, (int)( 8 * hp + 0.5f )), 1, hr, hg, 0, 255 );
+			if( bUseRenderAPI )
+			{
+				gEngfuncs.pTriAPI->RenderMode( kRenderTransAdd );
+				gEngfuncs.pTriAPI->CullFace( TRI_NONE );
+			}
+		}
 		names[numNames].player = i;
 		names[numNames].x = pos.x;
 		names[numNames++].y = pos.y;
@@ -433,7 +452,7 @@ int CHudRadar::Draw(float flTime)
 			int w = 0, h = 0;
 			DrawUtils::ConsoleStringSize( name, &w, &h );
 			int x = max( 0, iMaxRadius + names[i].x - w / 2 );
-			int y = iMaxRadius + names[i].y + 3;
+			int y = iMaxRadius + names[i].y + ( cl_radar_health->value ? 6 : 3 );
 			// teammates close together: one name over another can't be read, the first one stays
 			bool free = true;
 			for( int j = 0; j < numUsed && free; j++ )

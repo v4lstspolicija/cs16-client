@@ -58,6 +58,66 @@ static void StripSayTextControlCodes( const char *src, char *dst, int dstSize )
 	dst[j] = '\0';
 }
 
+// the chat's colors in the console too (con_chatcolors 1): the console knows 8 colors (^1..^7):
+// \x01 normal -> the console's own color, \x04 green -> green, \x03 / the speaker's name -> the
+// team's color (T red, CT cyan: the console's blue is too dark to read)
+static char TeamConsoleColor( int clientIndex )
+{
+	if( clientIndex < 1 || clientIndex > MAX_PLAYERS )
+		return '7';
+	switch( g_PlayerExtraInfo[clientIndex].teamnumber )
+	{
+	case TEAM_TERRORIST: return '1';
+	case TEAM_CT: return '5';
+	default: return '7';
+	}
+}
+
+static void ColorSayTextForConsole( const char *src, char *dst, int dstSize, int clientIndex )
+{
+	if( !src || dstSize <= 0 )
+		return;
+	const char *name = NULL;
+	if( clientIndex > 0 && clientIndex <= MAX_PLAYERS && g_PlayerInfoList[clientIndex].name && g_PlayerInfoList[clientIndex].name[0] )
+		name = g_PlayerInfoList[clientIndex].name;
+	// the name in the team color, unless the message colors it itself
+	const char *nameAt = name && !strchr( src, '\x03' ) ? strstr( src, name ) : NULL;
+	size_t nameLen = nameAt ? strlen( name ) : 0;
+	char team = TeamConsoleColor( clientIndex );
+	bool colored = false;
+
+	int j = 0;
+	auto put = [&]( char c ) { if( j < dstSize - 1 ) dst[j++] = c; };
+	auto color = [&]( char c ) { if( j < dstSize - 3 ) { dst[j++] = '^'; dst[j++] = c; colored = true; } };
+	for( const char *p = src; *p && j < dstSize - 1; ++p )
+	{
+		if( p == nameAt )
+		{
+			color( team );
+			for( size_t k = 0; k < nameLen && p[k]; k++ ) put( p[k] );
+			p += nameLen - 1;
+			color( '7' );
+			continue;
+		}
+		switch( *p )
+		{
+		case '\x01': color( '7' ); continue;
+		case '\x02': continue;
+		case '\x03': color( team ); continue;
+		case '\x04': color( '2' ); continue;
+		}
+		put( *p );
+	}
+	// back to the console's color before the line end
+	if( colored && j > 0 && dst[j - 1] == '\n' )
+	{
+		j--;
+		color( '7' );
+		put( '\n' );
+	}
+	dst[j] = '\0';
+}
+
 static char g_szLineBuffer[ MAX_LINES + 1 ][ MAX_CHARS_PER_LINE ];
 static float *g_pflNameColors[ MAX_LINES + 1 ];
 static int g_iNameLengths[ MAX_LINES + 1 ];
@@ -120,6 +180,7 @@ int CHudSayText :: Init( void )
 	m_HUD_saytext =			gEngfuncs.pfnRegisterVariable( "hud_saytext_internal", "1", 0 );
 	m_HUD_saytext_time =	gEngfuncs.pfnRegisterVariable( "hud_saytext_time", "5", 0 );
 	m_HUD_saytext_console =	gEngfuncs.pfnRegisterVariable( "hud_saytext_console", "1", 0 );
+	CVAR_CREATE( "con_chatcolors", "1", FCVAR_ARCHIVE ); // chat colors in the console too
 	m_HUD_saytext_sound = gEngfuncs.pfnRegisterVariable( "hud_saytext_sound", "0", FCVAR_ARCHIVE );
 	m_HUD_saytext_fontsize = gEngfuncs.pfnRegisterVariable( "hud_saytext_fontsize", "1", FCVAR_ARCHIVE );
 	m_HUD_saytext_scale = gEngfuncs.pfnRegisterVariable( "hud_saytext_scale", "1", FCVAR_ARCHIVE );
@@ -473,7 +534,13 @@ void CHudSayText :: SayTextPrint( const char *pszBuf, int iBufSize, int clientIn
 	{
 		// Print it straight to the console
 		char szConsoleText[ MAX_CHARS_PER_LINE ];
-		StripSayTextControlCodes( pszBuf, szConsoleText, sizeof( szConsoleText ) - 1 );
+		static cvar_t *con_chatcolors = gEngfuncs.pfnGetCvarPointer( "con_chatcolors" );
+		if( con_chatcolors && con_chatcolors->value )
+		{
+			if( clientIndex > 0 && clientIndex <= MAX_PLAYERS ) GetPlayerInfo( clientIndex, &g_PlayerInfoList[clientIndex] );
+			ColorSayTextForConsole( pszBuf, szConsoleText, sizeof( szConsoleText ) - 4, clientIndex );
+		}
+		else StripSayTextControlCodes( pszBuf, szConsoleText, sizeof( szConsoleText ) - 1 );
 
 		// every message is a line of its own in the console: the messages of the plugins (client_print_color
 		// and the like) come without a line end, and the next text of the console was glued to them
