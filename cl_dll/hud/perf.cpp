@@ -1,5 +1,5 @@
 /*
-perf.cpp - cl_perf: a small performance panel at the top of the screen
+perf.cpp - cl_perf: a small see-through performance panel under the radar (top left)
 Copyright (C) 2026
 
 This program is free software: you can redistribute it and/or modify
@@ -17,6 +17,7 @@ graph, and on a server the ping and lost packets. cl_perf 0 (default) off, 1 on.
 #include "net_api.h"
 
 #define PERF_SAMPLES 200
+#define PERF_GRAPH 120 // frames shown (and counted for the numbers)
 
 static float s_frame[PERF_SAMPLES]; // seconds, newest at s_head - 1
 static int s_head, s_count;
@@ -42,41 +43,54 @@ void Perf_Draw( void )
 	if( !cl_perf || cl_perf->value <= 0.0f || s_count < 2 )
 		return;
 
+	// the last 2 seconds or so for the numbers and the graph (the newest PERF_GRAPH frames)
+	const int n = min( s_count, PERF_GRAPH );
 	float sum = 0.0f, worst = 0.0f;
-	for( int i = 0; i < s_count; i++ )
+	for( int i = 0; i < n; i++ )
 	{
-		sum += s_frame[i];
-		worst = max( worst, s_frame[i] );
+		float f = s_frame[( s_head - n + i + PERF_SAMPLES ) % PERF_SAMPLES];
+		sum += f;
+		worst = max( worst, f );
 	}
-	float avg = sum / s_count;
+	float avg = sum / n;
 
-	const int w = PERF_SAMPLES + 16, gh = 36;
-	const int x = ( ScreenWidth - w ) / 2, y = 4;
-	char line1[128], line2[128] = "";
-	snprintf( line1, sizeof( line1 ), "FPS %d   slowest %d   frame %.1f ms", (int)( 1.0f / avg + 0.5f ), (int)( 1.0f / worst + 0.5f ), avg * 1000.0f );
+	char line1[64], line2[64] = "";
+	snprintf( line1, sizeof( line1 ), "%d fps  low %d", (int)( 1.0f / avg + 0.5f ), (int)( 1.0f / worst + 0.5f ));
 
 	net_status_t ns;
 	memset( &ns, 0, sizeof( ns ));
 	if( gEngfuncs.pNetAPI && gEngfuncs.pNetAPI->Status )
 		gEngfuncs.pNetAPI->Status( &ns );
 	if( ns.connected )
-		snprintf( line2, sizeof( line2 ), "Ping %d ms   lost %d%%", (int)( ns.latency * 1000.0 + 0.5 ), ns.packet_loss );
+		snprintf( line2, sizeof( line2 ), "ping %d  loss %d%%", (int)( ns.latency * 1000.0 + 0.5 ), ns.packet_loss );
 
+	// top left, under the radar and its place name: the corner nothing else uses (top right has the
+	// kill messages, bottom right the weapon pickups, bottom left the chat); small and see-through
 	int lh = gHUD.m_scrinfo.iCharHeight ? gHUD.m_scrinfo.iCharHeight : 14;
-	int h = 6 + lh + ( line2[0] ? lh : 0 ) + 4 + gh + 6;
-	FillRGBABlend( x, y, w, h, 0, 0, 0, 150 );
-	DrawUtils::DrawConsoleString( x + 8, y + 4, line1 );
-	if( line2[0] )
-		DrawUtils::DrawConsoleString( x + 8, y + 4 + lh, line2 );
+	const int gh = 24, pad = 5;
+	int tw = max( DrawUtils::ConsoleStringLen( line1 ), line2[0] ? DrawUtils::ConsoleStringLen( line2 ) : 0 );
+	int w = max( PERF_GRAPH, tw ) + pad * 2;
+	int h = pad + lh + ( line2[0] ? lh : 0 ) + 3 + gh + pad;
+	int x = 6;
+	int y = gHUD.m_Radar.m_hRadar.rect.Height() + 10 + lh + 8;
 
-	// one bar per frame, oldest on the left: 0 - 33 ms high; green up to 60 fps, yellow to 30, red
-	int gy = y + h - 6 - gh;
-	FillRGBABlend( x + 8, gy + gh - (int)( gh * 16.7f / 33.3f ), PERF_SAMPLES, 1, 255, 255, 255, 60 ); // 60 fps line
-	for( int i = 0; i < s_count; i++ )
+	FillRGBABlend( x, y, w, h, 0, 0, 0, 70 );
+	DrawUtils::SetConsoleTextColor( (unsigned char)200, (unsigned char)200, (unsigned char)200 );
+	DrawUtils::DrawConsoleString( x + pad, y + pad, line1 );
+	if( line2[0] )
 	{
-		float f = s_frame[( s_head - s_count + i + PERF_SAMPLES ) % PERF_SAMPLES];
+		DrawUtils::SetConsoleTextColor( (unsigned char)200, (unsigned char)200, (unsigned char)200 );
+		DrawUtils::DrawConsoleString( x + pad, y + pad + lh, line2 );
+	}
+
+	// one bar per frame, oldest on the left, 0 - 33 ms high: green up to 60 fps, yellow to 30, red
+	int gx = x + w - pad - PERF_GRAPH, gy = y + h - pad - gh;
+	FillRGBABlend( gx, gy + gh - (int)( gh * 16.7f / 33.3f ), PERF_GRAPH, 1, 255, 255, 255, 40 ); // 60 fps line
+	for( int i = 0; i < n; i++ )
+	{
+		float f = s_frame[( s_head - n + i + PERF_SAMPLES ) % PERF_SAMPLES];
 		int bh = max( 1, min( gh, (int)( gh * f / 0.0333f )));
-		int r = f > 0.0333f ? 255 : ( f > 0.0167f ? 255 : 60 ), g = f > 0.0333f ? 60 : 220;
-		FillRGBABlend( x + 8 + i, gy + gh - bh, 1, bh, r, g, 60, 200 );
+		int r = f > 0.0167f ? 255 : 60, g = f > 0.0333f ? 60 : 220;
+		FillRGBABlend( gx + PERF_GRAPH - n + i, gy + gh - bh, 1, bh, r, g, 60, 130 );
 	}
 }

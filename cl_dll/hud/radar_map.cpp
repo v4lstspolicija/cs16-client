@@ -29,13 +29,22 @@ height is bright, other floors dim.
 #include <math.h>
 #include <string.h>
 #include <vector>
+#include <stdio.h>
+#include <chrono>
+#ifdef _WIN32
+#include <direct.h>
+#define MKDIR( d ) _mkdir( d )
+#else
+#include <sys/stat.h>
+#define MKDIR( d ) mkdir( d, 0755 )
+#endif
 
 #define GRID		256		// cells on a side
 #define CELL		32.0f	// world units per cell
 #define HALF_WORLD	( GRID * CELL / 2.0f )
 #define LAYERS		4		// floors above each other in one cell
 #define NO_FLOOR	-32768
-#define TRACES_PER_FRAME	240
+#define WALK_MS_PER_FRAME	3.0	// time to map the level each frame (it used to be 240 traces: seconds for a map)
 #define CLIP_SIDES	36
 
 static short s_floor[GRID][GRID][LAYERS];	// origin z of the crouched player standing there
@@ -43,11 +52,98 @@ struct walk_node_t { unsigned char x, y, layer; };
 static std::vector<walk_node_t> s_queue;
 static size_t s_queueHead;
 static char s_walkMap[64];
+static int s_savedCells;
+static const std::chrono::steady_clock::time_point *s_deadline; // Walk_Frame's time limit // cells in the saved file (or 0): saved again only when it grew
 static int s_cells;
 static int s_texture;
 static int s_texCells = -1;
 static float s_texZ = 99999.0f, s_texTime;
 static byte s_pixels[GRID * GRID * 4];
+
+// the finished map is kept in <game>/radar/<map>.walk: the next time on that map the radar is whole at
+// once. The level's plane / leaf / vertex counts say whether it is still the same version of the map
+static bool Walk_FileName( char *out, size_t size )
+{
+	const char *game = gEngfuncs.pfnGetGameDirectory();
+	char base[64];
+	const char *slash = strrchr( s_walkMap, '/' );
+	strlcpy( base, slash ? slash + 1 : s_walkMap, sizeof( base ));
+	char *dot = strrchr( base, '.' );
+	if( dot ) *dot = 0;
+	if( !game || !game[0] || !base[0] || strpbrk( base, "\\:" ))
+		return false;
+	snprintf( out, size, "%s/radar/%s.walk", game, base );
+	return true;
+}
+
+static void Walk_Key( int key[5] )
+{
+	cl_entity_t *world = gEngfuncs.GetEntityByIndex( 0 );
+	model_t *m = world ? world->model : NULL;
+	key[0] = 0x31574d52; // "RMW1"
+	key[1] = GRID * 100 + LAYERS;
+	key[2] = m ? m->numplanes : 0;
+	key[3] = m ? m->numleafs : 0;
+	key[4] = m ? m->numvertexes : 0;
+}
+
+static void Walk_Load( void )
+{
+	char path[256];
+	int key[5], fileKey[5];
+	if( !Walk_FileName( path, sizeof( path )))
+		return;
+	Walk_Key( key );
+	if( !key[2] )
+		return;
+	FILE *f = fopen( path, "rb" );
+	if( !f )
+		return;
+	if( fread( fileKey, sizeof( fileKey ), 1, f ) == 1 && !memcmp( key, fileKey, sizeof( key ))
+		&& fread( s_floor, sizeof( s_floor ), 1, f ) == 1 )
+	{
+		s_cells = 0;
+		for( int x = 0; x < GRID; x++ )
+			for( int y = 0; y < GRID; y++ )
+				for( int l = 0; l < LAYERS && s_floor[x][y][l] != NO_FLOOR; l++ )
+					s_cells++;
+		s_savedCells = s_cells;
+	}
+	else
+	{
+		// another version of the map (or a broken file): mapped again
+		for( int x = 0; x < GRID; x++ )
+			for( int y = 0; y < GRID; y++ )
+				for( int l = 0; l < LAYERS; l++ )
+					s_floor[x][y][l] = NO_FLOOR;
+		s_cells = 0;
+	}
+	fclose( f );
+}
+
+static void Walk_Save( void )
+{
+	char path[256], dir[256];
+	int key[5];
+	if( !Walk_FileName( path, sizeof( path )))
+		return;
+	Walk_Key( key );
+	if( !key[2] )
+		return;
+	snprintf( dir, sizeof( dir ), "%s/radar", gEngfuncs.pfnGetGameDirectory( ));
+	MKDIR( dir );
+	FILE *f = fopen( path, "wb" );
+	if( !f )
+		return;
+	bool ok = fwrite( key, sizeof( key ), 1, f ) == 1 && fwrite( s_floor, sizeof( s_floor ), 1, f ) == 1;
+	fclose( f );
+	if( ok )
+	{
+		gEngfuncs.Con_DPrintf( "radar map: %s mapped (%d places), kept in %s\n", s_walkMap, s_cells, path );
+		s_savedCells = s_cells;
+	}
+	else remove( path );
+}
 
 static void Walk_Reset( const char *map )
 {
@@ -61,6 +157,8 @@ static void Walk_Reset( const char *map )
 	s_texCells = -1;
 	s_texZ = 99999.0f;
 	strlcpy( s_walkMap, map, sizeof( s_walkMap ));
+	s_savedCells = 0;
+	Walk_Load();
 }
 
 static inline float CellCenter( int c ) { return c * CELL - HALF_WORLD + CELL / 2; }
@@ -115,8 +213,11 @@ static void Walk_Seed( const Vector &pos, int &budget )
 static void Walk_Step( int &budget )
 {
 	static const int dirs[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	int checked = 0;
 	while( budget > 0 && s_queueHead < s_queue.size( ))
 	{
+		if( s_deadline && ( ++checked & 7 ) == 0 && std::chrono::steady_clock::now() >= *s_deadline )
+			break;
 		walk_node_t n = s_queue[s_queueHead++];
 		Vector p( CellCenter( n.x ), CellCenter( n.y ), (float)s_floor[n.x][n.y][n.layer] );
 		pmtrace_t tr;
@@ -149,7 +250,10 @@ static void Walk_Frame( float flTime )
 	if( strcmp( map, s_walkMap ))
 		Walk_Reset( map );
 
-	int budget = TRACES_PER_FRAME;
+	// work until the time is up (checked every few traces): a fast Mac maps a level in about a second
+	int budget = 1 << 30;
+	auto deadline = std::chrono::steady_clock::now() + std::chrono::microseconds( (long)( WALK_MS_PER_FRAME * 1000 ));
+	s_deadline = &deadline;
 	gEngfuncs.pEventAPI->EV_SetUpPlayerPrediction( false, true );
 	gEngfuncs.pEventAPI->EV_PushPMStates();
 	gEngfuncs.pEventAPI->EV_SetSolidPlayers( -1 );
@@ -169,6 +273,11 @@ static void Walk_Frame( float flTime )
 	}
 	Walk_Step( budget );
 	gEngfuncs.pEventAPI->EV_PopPMStates();
+	s_deadline = NULL;
+
+	// all done (nothing left to try) and more than in the file: kept for the next time
+	if( s_queueHead >= s_queue.size() && s_cells > s_savedCells + 16 )
+		Walk_Save();
 }
 
 // the picture: your floor (near your height) bright, other floors dim, outlines where it ends
