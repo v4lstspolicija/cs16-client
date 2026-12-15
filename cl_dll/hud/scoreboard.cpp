@@ -542,6 +542,13 @@ static int AvatarTexture( int slot )
 	float now = gEngfuncs.GetClientTime();
 	if( now < s_av[slot].next && s_av[slot].next - now < 5.0f )
 		return 0;
+	// looked for every second while the helper fetches it (a few seconds), then given up on for
+	// this player (no disk reads every second all game for players without one)
+	if( ++s_av[slot].asked > 30 )
+	{
+		s_av[slot].tex = -1;
+		return 0;
+	}
 	s_av[slot].next = now + 1.0f;
 	char path[64];
 	snprintf( path, sizeof( path ), "avatars/%s.none", sid );
