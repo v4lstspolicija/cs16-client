@@ -652,20 +652,26 @@ void CHudSayText :: EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
 					break;
 			}
 
-			char buf[2];
-			buf[1] = 0;
+			char buf[5];
+			char *letter = x; // a whole UTF-8 letter: measured, and never cut, as one
+			int n = 1;
+			if ( (unsigned char)*x >= 0xC0 )
+				while ( n < 4 && ( (unsigned char)x[n] & 0xC0 ) == 0x80 )
+					n++;
+			memcpy( buf, x, n );
+			buf[n] = 0;
+			x += n - 1;
 
-			if ( *x == ' ' && x != g_szLineBuffer[line] )  // store each line break,  except for the very first character
-				last_break = x;
+			if ( *letter == ' ' && letter != g_szLineBuffer[line] )  // store each line break,  except for the very first character
+				last_break = letter;
 
-			buf[0] = *x;  // get the length of the current character
 			DrawUtils::ConsoleStringSize( buf, &tmp_len, &line_height );
 			length += tmp_len;
 
 			if ( length > MAX_LINE_WIDTH )
 			{  // needs to be broken up
 				if ( !last_break )
-					last_break = x-1;
+					last_break = letter; // before this letter (one byte back could be inside the previous one)
 
 				x = last_break;
 

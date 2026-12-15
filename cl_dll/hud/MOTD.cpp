@@ -104,7 +104,7 @@ int CHudMOTD :: Draw( float fTime )
 	{
 		int line_length = 0;  // count the length of the current line
 		for ( next_line = ch; *next_line != '\n' && *next_line != 0; next_line++ )
-			line_length += gHUD.GetCharWidth( (unsigned char)*next_line );
+			line_length += gHUD.m_scrinfo.charWidths[(unsigned char)*next_line]; // raw bytes: the byte table
 		char *top = next_line;
 		if ( *top == '\n' )
 			*top = 0;

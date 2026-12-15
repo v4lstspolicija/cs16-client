@@ -37,6 +37,14 @@ version.
 #include "triangleapi.h"
 #include "draw_util.h"
 
+// the spectator panel's texts in the game's language (resource/valve_<language>.txt, cstrike_...): the
+// English one when the key isn't there
+static const char *SPEC_L( const char *key, const char *english )
+{
+	const char *t = Localize( key );
+	return ( t && t != key && *t != '#' ) ? t : english;
+}
+
 /*
  * We will draw all elements inside a box. It's size 16x10.
  */
@@ -241,10 +249,10 @@ int CHudSpectatorGui::Draw( float flTime )
 
 
 		{ // draw team here
-			int iLen = DrawUtils::HudStringLen("Counter-Terrorists:" );
+			int iLen = DrawUtils::HudStringLen(SPEC_L( "#Cstrike_Spec_CT_Score", "Counter-Terrorists:" ) );
 
-			DrawUtils::DrawHudString( INT_XPOS(12.5) - iLen - 50 , INT_YPOS(2) * 0.25, INT_XPOS(12.5) - 50, "Counter-Terrorists:", r, g, b );
-			DrawUtils::DrawHudString( INT_XPOS(12.5) - iLen - 50, INT_YPOS(2) * 0.5, INT_XPOS(12.5) - 50, "Terrorists:", r, g, b );
+			DrawUtils::DrawHudString( INT_XPOS(12.5) - iLen - 50 , INT_YPOS(2) * 0.25, INT_XPOS(12.5) - 50, SPEC_L( "#Cstrike_Spec_CT_Score", "Counter-Terrorists:" ), r, g, b );
+			DrawUtils::DrawHudString( INT_XPOS(12.5) - iLen - 50, INT_YPOS(2) * 0.5, INT_XPOS(12.5) - 50, SPEC_L( "#Cstrike_Spec_Ter_Score", "Terrorists:" ), r, g, b );
 			// count
 			DrawUtils::DrawHudNumberString( INT_XPOS(12.5) - 10, INT_YPOS(2) * 0.25, INT_XPOS(12.5) - 50, label.m_iCounterTerrorists, r, g, b );
 			DrawUtils::DrawHudNumberString( INT_XPOS(12.5) - 10, INT_YPOS(2) * 0.5,  INT_XPOS(12.5) - 50, label.m_iTerrorists,        r, g, b );
@@ -282,9 +290,9 @@ int CHudSpectatorGui::Draw( float flTime )
 		{
 			// highlight when opened
 			if( m_menuFlags & MENU_SPEC_OPTIONS )
-				DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(8.5), INT_XPOS(4), INT_YPOS(1), "Spectate Options", r, g, b, true);
+				DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(8.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#SPECT_OPTIONS", "Spectate Options" ), r, g, b, true);
 			else
-				DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(8.5), INT_XPOS(4), INT_YPOS(1), "Spectate Options", r, g, b );
+				DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(8.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#SPECT_OPTIONS", "Spectate Options" ), r, g, b );
 			// arrow on right part of button: down when closed, up when open
 			if( m_menuFlags & MENU_SPEC_OPTIONS )
 				DrawIconOnButton( INT_XPOS(11.5), INT_YPOS(8.5), INT_XPOS(4), INT_YPOS(1), m_hArrowUp, 1, r, g, b );
@@ -316,25 +324,25 @@ int CHudSpectatorGui::Draw( float flTime )
 			if( gHUD.m_Spectator.m_autoDirector && gHUD.m_Spectator.m_autoDirector->value )
 				DrawIconOnButton( INT_XPOS(0.5), INT_YPOS(6.5), INT_XPOS(4), INT_YPOS(1), m_hChecked, -1, r, g, b );
 
-			DrawButtonWithText(INT_XPOS(0.5), INT_YPOS(7.5), INT_XPOS(4), INT_YPOS(1), "Show scores", r, g, b );
+			DrawButtonWithText(INT_XPOS(0.5), INT_YPOS(7.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#Valve_Show_Scores", "Show scores" ), r, g, b );
 			if( gHUD.m_Scoreboard.m_bForceDraw || gHUD.m_Scoreboard.m_bShowscoresHeld )
 				DrawIconOnButton( INT_XPOS(0.5), INT_YPOS(7.5), INT_XPOS(4), INT_YPOS(1), m_hChecked, -1, r, g, b );
 
 			if( m_menuFlags & MENU_OPTIONS_SETTINGS )
 			{
-				DrawButtonWithText(INT_XPOS(4.5), INT_YPOS(4.5), INT_XPOS(4), INT_YPOS(1), "Chat messages", r, g, b );
+				DrawButtonWithText(INT_XPOS(4.5), INT_YPOS(4.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#Valve_Chat_Messages", "Chat messages" ), r, g, b );
 				if( gHUD.m_Spectator.m_HUD_saytext && gHUD.m_Spectator.m_HUD_saytext->value )
 					DrawIconOnButton( INT_XPOS(4.5), INT_YPOS(4.5), INT_XPOS(4), INT_YPOS(1), m_hChecked, -1, r, g, b );
 
-				DrawButtonWithText(INT_XPOS(4.5), INT_YPOS(5.5), INT_XPOS(4), INT_YPOS(1), "Show status", r, g, b );
+				DrawButtonWithText(INT_XPOS(4.5), INT_YPOS(5.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#Valve_Show_Status", "Show status" ), r, g, b );
 				if( gHUD.m_Spectator.m_drawstatus && gHUD.m_Spectator.m_drawstatus->value )
 					DrawIconOnButton( INT_XPOS(4.5), INT_YPOS(5.5), INT_XPOS(4), INT_YPOS(1), m_hChecked, -1, r, g, b );
 
-				DrawButtonWithText(INT_XPOS(4.5), INT_YPOS(6.5), INT_XPOS(4), INT_YPOS(1), "View cone", r, g, b );
+				DrawButtonWithText(INT_XPOS(4.5), INT_YPOS(6.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#Valve_View_Cone", "View cone" ), r, g, b );
 				if( gHUD.m_Spectator.m_drawcone && gHUD.m_Spectator.m_drawcone->value )
 					DrawIconOnButton( INT_XPOS(4.5), INT_YPOS(6.5), INT_XPOS(4), INT_YPOS(1), m_hChecked, -1, r, g, b );
 
-				DrawButtonWithText(INT_XPOS(4.5), INT_YPOS(7.5), INT_XPOS(4), INT_YPOS(1), "Player names", r, g, b );
+				DrawButtonWithText(INT_XPOS(4.5), INT_YPOS(7.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#Valve_Player_Names", "Player names" ), r, g, b );
 				if( gHUD.m_Spectator.m_drawnames && gHUD.m_Spectator.m_drawnames->value )
 					DrawIconOnButton( INT_XPOS(4.5), INT_YPOS(7.5), INT_XPOS(4), INT_YPOS(1), m_hChecked, -1, r, g, b );
 			}
@@ -342,12 +350,12 @@ int CHudSpectatorGui::Draw( float flTime )
 
 		if( m_menuFlags & MENU_SPEC_OPTIONS )
 		{
-			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(2.5), INT_XPOS(4), INT_YPOS(1), "Chase Map Overview", r, g, b );
-			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(3.5), INT_XPOS(4), INT_YPOS(1), "Free Map Overview", r, g, b );
-			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(4.5), INT_XPOS(4), INT_YPOS(1), "First Person", r, g, b );
-			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(5.5), INT_XPOS(4), INT_YPOS(1), "Free look", r, g, b );
-			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(6.5), INT_XPOS(4), INT_YPOS(1), "Free Chase Camera", r, g, b );
-			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(7.5), INT_XPOS(4), INT_YPOS(1), "Locked Chase Camera", r, g, b );
+			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(2.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#OBS_MAP_CHASE", "Chase Map Overview" ), r, g, b );
+			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(3.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#OBS_MAP_FREE", "Free Map Overview" ), r, g, b );
+			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(4.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#OBS_IN_EYE", "First Person" ), r, g, b );
+			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(5.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#OBS_ROAMING", "Free look" ), r, g, b );
+			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(6.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#OBS_CHASE_FREE", "Free Chase Camera" ), r, g, b );
+			DrawButtonWithText(INT_XPOS(11.5), INT_YPOS(7.5), INT_XPOS(4), INT_YPOS(1), SPEC_L( "#OBS_CHASE_LOCKED", "Locked Chase Camera" ), r, g, b );
 		}
 	}
 
@@ -371,7 +379,15 @@ void CHudSpectatorGui::CalcAllNeededData( )
 		const char *szMapName = gEngfuncs.pfnGetLevelName(); //  "maps/%s.bsp"
 		strncpy( szMapNameStripped, szMapName + 5, sizeof( szMapNameStripped ) );
 		szMapNameStripped[strlen(szMapNameStripped) - 4] = '\0';
-		snprintf( label.m_szMap, sizeof( label.m_szMap ), "Map: %s", szMapNameStripped );
+		{
+			// "Map: %s1" in the game's language
+			const char *fmt = SPEC_L( "#Spec_Map", "Map: %s1" );
+			const char *at = strstr( fmt, "%s1" );
+			if( at )
+				snprintf( label.m_szMap, sizeof( label.m_szMap ), "%.*s%s%s", (int)( at - fmt ), fmt, szMapNameStripped, at + 3 );
+			else
+				snprintf( label.m_szMap, sizeof( label.m_szMap ), "%s %s", fmt, szMapNameStripped );
+		}
 	}
 
 	// team

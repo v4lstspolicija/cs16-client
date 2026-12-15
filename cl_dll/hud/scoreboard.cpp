@@ -332,9 +332,18 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 		// snprintf( ServerName, 80, "%s", (char*)(gHUD.m_Teamplay ? "TEAMS" : "PLAYERS"), gHUD.m_szServerName );
 		strncpy( ServerName, gHUD.m_szServerName, 80 );
 	else
-		strncpy( ServerName, gHUD.m_Teamplay ? "TEAMS" : "PLAYERS", 80 );
+	{
+		// translated when a language file has it; English keeps the original upper case
+		const char *t = Localize( gHUD.m_Teamplay ? "#Cstrike_TitlesTXT_TEAMS" : "#Cstrike_TitlesTXT_PLAYERS" );
+		if( !t || t[0] == '#' || !strcasecmp( t, gHUD.m_Teamplay ? "Teams" : "Players" ))
+			t = gHUD.m_Teamplay ? "TEAMS" : "PLAYERS";
+		strncpy( ServerName, t, 80 );
+	}
 
-	DrawUtils::DrawHudString( g_Columns[COL_NAME].start, ypos, g_Columns[COL_NAME].end, ServerName, 255, 140, 0 );
+	// the header row has no attribute title: it may run up to the health title (longer
+	// translated titles push the columns left, which cut "Joueurs" to "Joueu")
+	DrawUtils::DrawHudString( g_Columns[COL_NAME].start, ypos,
+		g_Columns[COL_HP].end - 10, ServerName, 255, 140, 0 );
 	DrawUtils::DrawHudStringReverse( g_Columns[COL_HP].start, ypos, g_Columns[COL_HP].end, g_Columns[COL_HP].name, 255, 140, 0 );
 	DrawUtils::DrawHudStringReverse( g_Columns[COL_MONEY].start, ypos, g_Columns[COL_MONEY].end, g_Columns[COL_MONEY].name, 255, 140, 0 );
 	DrawUtils::DrawHudStringReverse( g_Columns[COL_KILLS].start, ypos, g_Columns[COL_KILLS].end, g_Columns[COL_KILLS].name, 255, 140, 0 );

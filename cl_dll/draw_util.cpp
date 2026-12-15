@@ -57,6 +57,33 @@ byte g_color_table[][4] =
 int g_codepage = 0;
 qboolean g_accept_utf8;
 
+short CHud::GetCharWidth( int ch )
+{
+	if( ch < 128 || ( !g_accept_utf8 && ch < 256 ))
+		return m_scrinfo.charWidths[ch & 255];
+	if( ch > 0xFFFF )
+		ch = '?';
+
+	// cache by letter; emptied when the screen size (and so the HUD font) changes
+	static short cache[0x10000];
+	static int cacheH = -1, cacheW = -1;
+	if( cacheH != m_scrinfo.iCharHeight || cacheW != ScreenWidth )
+	{
+		memset( cache, 0xff, sizeof( cache ));
+		cacheH = m_scrinfo.iCharHeight;
+		cacheW = ScreenWidth;
+	}
+	if( cache[ch] >= 0 )
+		return cache[ch];
+
+	char buf[4];
+	if( ch < 0x800 ) { buf[0] = 0xC0 | ( ch >> 6 ); buf[1] = 0x80 | ( ch & 0x3F ); buf[2] = 0; }
+	else { buf[0] = 0xE0 | ( ch >> 12 ); buf[1] = 0x80 | (( ch >> 6 ) & 0x3F ); buf[2] = 0x80 | ( ch & 0x3F ); buf[3] = 0; }
+	int w = 0, h = 0;
+	gEngfuncs.pfnDrawConsoleStringLen( buf, &w, &h );
+	return cache[ch] = (short)( w > 0 ? w : 0 );
+}
+
 cvar_t *con_charset;
 cvar_t *cl_charset;
 
@@ -72,14 +99,10 @@ int Con_UtfProcessCharForce( int in )
 	// TODO: get rid of global state where possible
 	static utfstate_t state = { 0 };
 
-	uint32_t ch = Q_DecodeUTF8( &state, in );
-
-	if( g_codepage == 1251 )
-		return Q_UnicodeToCP1251( ch );
-	if( g_codepage == 1252 )
-		return Q_UnicodeToCP1252( ch );
-
-	return '?'; // not implemented yet
+	// the Unicode letter (0 while a sequence is incomplete): callers only measure it, and
+	// GetCharWidth asks the engine for letters past ASCII. Turning it into a 1251 / 1252 byte
+	// measured "Ö" in "Ölüm" and every Chinese letter as "?", so translated HUD text overlapped
+	return (int)Q_DecodeUTF8( &state, in );
 }
 
 int Con_UtfProcessChar( int in )

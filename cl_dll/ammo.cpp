@@ -1673,8 +1673,16 @@ void CHudAmmo::DrawCrosshair()
 
 	if ( m_iAmmoLastCheck >= g_iShotsFired )
 	{
-		m_flCrosshairDistance -= ( m_flCrosshairDistance * 0.013 + 0.1 );
-		m_iAlpha += 2;
+		// closes as fast as the original does at 100 FPS, whatever the frame rate: it took a fixed
+		// step a frame (d -= d * 0.013 + 0.1), so at 200 FPS it closed twice as fast. n frames of
+		// that step at once: d = (d - f) * 0.987^n + f, f = -0.1 / 0.013
+		float frames = bound( 0.0, gHUD.m_flTimeDelta * 100.0, 10.0 );
+		const float f = -0.1f / 0.013f;
+		m_flCrosshairDistance = ( m_flCrosshairDistance - f ) * powf( 0.987f, frames ) + f;
+		static float alphaSteps;
+		alphaSteps += 2.0f * frames;
+		m_iAlpha += (int)alphaSteps;
+		alphaSteps -= (int)alphaSteps;
 	}
 	else
 	{

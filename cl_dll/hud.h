@@ -1020,10 +1020,9 @@ public:
 		return -1; // invalid sprite
 	}
 
-	inline short GetCharWidth ( unsigned char ch )
-	{
-		return m_scrinfo.charWidths[ ch ];
-	}
+	// ch: an ASCII / charset byte, or a Unicode letter when UTF-8 is on. The engine's table
+	// is by Windows-1251 byte, so letters past ASCII are measured by the engine itself
+	short GetCharWidth ( int ch );
 
 	inline int GetCharHeight( )
 	{
