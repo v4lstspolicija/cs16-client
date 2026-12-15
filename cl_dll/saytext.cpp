@@ -528,8 +528,33 @@ int CHudSayText :: MsgFunc_SayText( const char *pszName, int iSize, void *pbuf )
 	return 1;
 }
 
+// a letter cut in half is dropped: the server cuts a chat message at 127 bytes, which can fall inside
+// a letter of 2-4 bytes (Cyrillic, Turkish, Chinese...), and the half showed as a wrong letter
+static void DropBrokenLetters( char *s )
+{
+	unsigned char *in = (unsigned char *)s, *out = in;
+	while( *in )
+	{
+		const unsigned char c = *in;
+		int n = c < 0x80 ? 1 : ( c & 0xE0 ) == 0xC0 ? 2 : ( c & 0xF0 ) == 0xE0 ? 3 : ( c & 0xF8 ) == 0xF0 ? 4 : 0;
+		int k = 1;
+		while( k < n && ( in[k] & 0xC0 ) == 0x80 ) k++;
+		if( n && k == n ) { memmove( out, in, n ); out += n; in += n; }
+		else in += n ? k : 1; // a half letter or a stray byte
+	}
+	*out = 0;
+}
+
 void CHudSayText :: SayTextPrint( const char *pszBuf, int iBufSize, int clientIndex )
 {
+	char whole[1024];
+	if( pszBuf )
+	{
+		strncpy( whole, pszBuf, sizeof( whole ) - 1 ); whole[sizeof( whole ) - 1] = 0;
+		DropBrokenLetters( whole );
+		pszBuf = whole;
+		iBufSize = strlen( whole );
+	}
 	if ( m_HUD_saytext_console->value && pszBuf && *pszBuf )
 	{
 		// Print it straight to the console
